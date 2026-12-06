@@ -12,11 +12,13 @@ import {
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
+  type PreviewAutomationCaptureResult,
   type PreviewAutomationLoadError,
   type PreviewAutomationNetworkResult,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
+  type PreviewAutomationStorageResult,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -254,6 +256,9 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
       visibleText: "delete",
     })),
     ariaSnapshot: vi.fn(async () => '- button "delete" [ref=e1]'),
+    screenshot: vi.fn(async (_options?: { fullPage?: boolean }) =>
+      Buffer.from(PNG_HEADER, "base64"),
+    ),
     locator: vi.fn((): unknown => {
       throw new Error("Unexpected locator action");
     }),
@@ -3115,6 +3120,223 @@ it.live("a click on a native select offers its options to the viewer and takes i
       expect(yield* chosen()).toEqual({ value: "Three", events: "" });
       yield* viewer.input({ type: "selectMenu", id: offers[0]!.id, index: 0 });
       expect(yield* chosen()).toEqual({ value: "One", events: "input change " });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+/** A tab on a real Chromium page at https://storage.test, served without a network. */
+const realStoragePage = Effect.gen(function* () {
+  const chromiumBrowser = yield* Effect.acquireRelease(
+    Effect.promise(() => chromium.launch({ headless: true })),
+    (launched) => Effect.promise(() => launched.close()),
+  );
+  const context = yield* Effect.promise(() => chromiumBrowser.newContext());
+  yield* Effect.promise(() =>
+    context.route("https://storage.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<h1>Signed in</h1>${"<p>A line of the account page.</p>".repeat(200)}`,
+      }),
+    ),
+  );
+  realContextOverride = context;
+  const { broker, tabId } = yield* ready;
+  const page = context.pages()[0]!;
+  yield* Effect.promise(() => page.goto("https://storage.test/account"));
+  const cookieNames = Effect.promise(() => context.cookies()).pipe(
+    Effect.map((cookies) => cookies.map((cookie) => cookie.name).toSorted()),
+  );
+  const localToken = Effect.promise(() => page.evaluate(`localStorage.getItem("token")`));
+  return { broker, tabId, page, context, cookieNames, localToken };
+});
+
+it.live("preview_storage saves a sign-in to a private file, clears it and restores it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId, page, context, cookieNames, localToken } = yield* realStoragePage;
+      const cookie = {
+        path: "/",
+        expires: -1,
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax" as const,
+      };
+      yield* Effect.promise(async () => {
+        await context.addCookies([
+          { ...cookie, name: "session", value: "cookie-secret", domain: "storage.test" },
+          { ...cookie, name: "other", value: "other-secret", domain: ".other.test" },
+        ]);
+        await page.evaluate(`localStorage.setItem("token", "storage-secret")`);
+      });
+      const storage = (input: Record<string, unknown>) =>
+        broker.invoke<PreviewAutomationStorageResult>({
+          scope,
+          tabId,
+          operation: "storage",
+          input,
+        });
+
+      const exported = yield* storage({ action: "export" });
+      expect(exported).toMatchObject({
+        tabId,
+        action: "export",
+        cookieCount: 2,
+        origins: [{ origin: "https://storage.test", localStorageCount: 1 }],
+      });
+      expect(JSON.stringify(exported), "values stay out of the transcript").not.toMatch(/secret/);
+      const file = exported.path!;
+      expect((yield* Effect.promise(() => NodeFSP.stat(file))).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(yield* Effect.promise(() => NodeFSP.readFile(file, "utf8")))).toEqual({
+        cookies: expect.arrayContaining([
+          expect.objectContaining({ name: "session", value: "cookie-secret" }),
+        ]),
+        origins: [
+          {
+            origin: "https://storage.test",
+            localStorage: [{ name: "token", value: "storage-secret" }],
+          },
+        ],
+      });
+
+      const cleared = yield* storage({ action: "clear", origins: ["https://storage.test/x"] });
+      expect(cleared).toMatchObject({
+        cookieCount: 1,
+        origins: [{ origin: "https://storage.test", localStorageCount: 1 }],
+      });
+      expect(yield* cookieNames).toEqual(["other"]);
+      expect(yield* localToken).toBeNull();
+
+      const imported = yield* storage({ action: "import", path: file });
+      expect(imported).toMatchObject({
+        cookieCount: 2,
+        origins: [{ origin: "https://storage.test", localStorageCount: 1 }],
+      });
+      expect(yield* cookieNames).toEqual(["other", "session"]);
+      expect(yield* localToken).toBe("storage-secret");
+
+      // An origin the tab does not show keeps its cookies but not its localStorage.
+      const elsewhere = yield* storage({ action: "export", origins: ["https://other.test"] });
+      expect(elsewhere).toMatchObject({
+        cookieCount: 1,
+        origins: [{ origin: "https://other.test", skipped: "notOpenInTab" }],
+      });
+
+      const all = yield* storage({ action: "clear" });
+      expect(all.cookieCount).toBe(2);
+      expect(all.origins.map(({ origin }) => origin).toSorted()).toEqual([
+        "https://other.test",
+        "https://storage.test",
+      ]);
+      expect(yield* cookieNames).toEqual([]);
+      expect(yield* localToken).toBeNull();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("preview_storage rejects a file that is not a storage state without quoting it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.makeDirectory(config.browserArtifactsDir, { recursive: true });
+      const importing = (contents: string) =>
+        Effect.gen(function* () {
+          const file = path.join(config.browserArtifactsDir, "bad-storage.json");
+          yield* fs.writeFileString(file, contents);
+          return yield* broker
+            .invoke<void>({
+              scope,
+              tabId,
+              operation: "storage",
+              input: { action: "import", path: file },
+            })
+            .pipe(Effect.flip);
+        });
+      const broken = yield* importing(`{"cookies": [{"value": "cookie-secret"`);
+      expect(broken.message).toContain("not valid JSON");
+      expect(broken.message).not.toContain("secret");
+      const wrongShape = yield* importing(
+        `{"cookies": [{"value": "cookie-secret"}], "origins": []}`,
+      );
+      expect(wrongShape.message).toContain("not a Playwright storage state");
+      expect(wrongShape.message).not.toContain("secret");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("storage waits for a human to release the tab while capture works on it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const broker = yield* Broker.PreviewAutomationBroker;
+      const manager = yield* Manager.PreviewManager;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* Effect.yieldNow;
+      const opened = yield* manager.open({
+        threadId: scope.thread.threadId,
+        url: "http://localhost:5173/account",
+        runtime: "server",
+      });
+      const tabId = PreviewTabId.make(opened.tabId);
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const refused = yield* broker
+        .invoke<void>({ scope, tabId, operation: "storage", input: { action: "export" } })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({ reason: "humanControl" });
+      const captured = yield* broker.invoke<PreviewAutomationCaptureResult>({
+        scope,
+        tabId,
+        operation: "capture",
+        input: { format: "png" },
+      });
+      expect(captured).toMatchObject({
+        tabId,
+        mimeType: "image/png",
+        sizeBytes: 24,
+        width: 1280,
+        height: 800,
+      });
+      expect(captured.path.startsWith(config.browserArtifactsDir)).toBe(true);
+      expect(yield* fs.exists(captured.path)).toBe(true);
+      expect(contexts[0]!.page.screenshot).toHaveBeenCalledWith(
+        expect.objectContaining({ fullPage: true, type: "png" }),
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("preview_capture saves a real page as a PDF and as a full-page PNG", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* realStoragePage;
+      const config = yield* ServerConfig.ServerConfig;
+      const capture = (input: Record<string, unknown>) =>
+        broker.invoke<PreviewAutomationCaptureResult>({
+          scope,
+          tabId,
+          operation: "capture",
+          input,
+          timeoutMs: 60_000,
+        });
+      const target = `${config.browserArtifactsDir}/account.pdf`;
+      const pdf = yield* capture({ format: "pdf", paperFormat: "Letter", path: target });
+      const pdfBytes = yield* Effect.promise(() => NodeFSP.readFile(target));
+      expect(pdf).toMatchObject({ tabId, path: target, mimeType: "application/pdf" });
+      expect(pdf.sizeBytes).toBe(pdfBytes.byteLength);
+      expect(pdfBytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(pdf.pages).toBeGreaterThan(1);
+
+      const full = yield* capture({ format: "png" });
+      const viewport = yield* capture({ format: "png", fullPage: false });
+      expect(full).toMatchObject({ mimeType: "image/png" });
+      expect(full.path.endsWith(".png")).toBe(true);
+      expect(full.width).toBe(viewport.width);
+      expect(full.height).toBeGreaterThan(viewport.height!);
+      expect((yield* Effect.promise(() => NodeFSP.stat(full.path))).size).toBe(full.sizeBytes);
     }),
   ).pipe(Effect.provide(layer)),
 );

@@ -52,6 +52,8 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "select",
   "drag",
   "network",
+  "storage",
+  "capture",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -712,6 +714,103 @@ export const PreviewAutomationRecordingStatus = Schema.Struct({
 export type PreviewAutomationRecordingStatus = typeof PreviewAutomationRecordingStatus.Type;
 
 export const PREVIEW_RECORDING_STOP_TIMEOUT_MS = 120_000;
+
+const AbsoluteFilePath = Schema.String.check(Schema.isTrimmed())
+  .check(Schema.isNonEmpty())
+  .check(Schema.isMaxLength(4096))
+  .check(
+    Schema.makeFilter(
+      (path) => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path) || "Use an absolute file path.",
+    ),
+  );
+
+const BrowserOrigin = BoundedUrl.check(
+  Schema.makeFilter((origin) => {
+    try {
+      return /^https?:$/.test(new URL(origin).protocol) || "Use an http(s) origin.";
+    } catch {
+      return "Use an origin such as https://example.com.";
+    }
+  }),
+);
+
+export const PreviewAutomationStorageInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  action: Schema.Literals(["export", "import", "clear"]),
+  origins: Schema.optional(Schema.Array(BrowserOrigin).check(Schema.isMaxLength(50))).annotate({
+    description:
+      "Only these origins, such as https://example.com. Default: every cookie, and the tab origin's localStorage.",
+  }),
+  path: Schema.optional(AbsoluteFilePath).annotate({
+    description:
+      "Absolute JSON file. import: required. export: default a new file that storage cleanup later deletes.",
+  }),
+}).check(
+  Schema.makeFilter((input) => {
+    if (input.action === "import" && input.path === undefined) return "import requires path.";
+    if (input.action === "clear" && input.path !== undefined) return "clear takes no path.";
+    return true;
+  }),
+);
+export type PreviewAutomationStorageInput = typeof PreviewAutomationStorageInput.Type;
+
+export const PreviewAutomationStorageResult = Schema.Struct({
+  tabId: PreviewTabId,
+  action: PreviewAutomationStorageInput.fields.action,
+  path: Schema.optional(Schema.String),
+  cookieCount: Schema.Int,
+  origins: Schema.Array(
+    Schema.Struct({
+      origin: Schema.String,
+      localStorageCount: Schema.optional(Schema.Int),
+      /** localStorage is read and written only in origins open in the tab. */
+      skipped: Schema.optional(Schema.Literal("notOpenInTab")),
+    }),
+  ),
+  originsOmitted: Schema.optional(Schema.Int),
+});
+export type PreviewAutomationStorageResult = typeof PreviewAutomationStorageResult.Type;
+
+export const PreviewAutomationCaptureInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  format: Schema.Literals(["pdf", "png"]),
+  fullPage: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "png: the whole page, not the viewport. Default true.",
+    }),
+  ),
+  landscape: Schema.optional(Schema.Boolean.annotate({ description: "pdf. Default false." })),
+  printBackground: Schema.optional(Schema.Boolean.annotate({ description: "pdf. Default true." })),
+  paperFormat: Schema.optional(
+    Schema.Literals(["A4", "Letter"]).annotate({ description: "pdf. Default A4." }),
+  ),
+  path: Schema.optional(AbsoluteFilePath).annotate({
+    description: "Absolute file to write. Default: a new file in the browser artifacts folder.",
+  }),
+}).check(
+  Schema.makeFilter((input) => {
+    const pdfOptions =
+      input.landscape !== undefined ||
+      input.printBackground !== undefined ||
+      input.paperFormat !== undefined;
+    if (input.format === "png" && pdfOptions)
+      return "landscape, printBackground and paperFormat are for pdf.";
+    if (input.format === "pdf" && input.fullPage !== undefined) return "fullPage is for png.";
+    return true;
+  }),
+);
+export type PreviewAutomationCaptureInput = typeof PreviewAutomationCaptureInput.Type;
+
+export const PreviewAutomationCaptureResult = Schema.Struct({
+  tabId: PreviewTabId,
+  path: Schema.String,
+  mimeType: Schema.Literals(["application/pdf", "image/png"]),
+  sizeBytes: Schema.Int,
+  pages: Schema.optional(Schema.Int),
+  width: Schema.optional(Schema.Int),
+  height: Schema.optional(Schema.Int),
+});
+export type PreviewAutomationCaptureResult = typeof PreviewAutomationCaptureResult.Type;
 
 export const PreviewAutomationRecordingArtifact = Schema.Struct({
   id: Schema.String,

@@ -161,6 +161,56 @@ it.effect("preview_network reads only from hosts that advertise it, forwarding i
   }).pipe(withPreviewScope),
 );
 
+it.effect("preview_storage and preview_capture reach the tab with room for slow pages", () =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const connected = yield* Deferred.make<void>();
+    const tabId = PreviewTabId.make("signed-in-tab");
+    const requests: PreviewAutomationRequest[] = [];
+    const results: Record<string, unknown> = {
+      storage: { tabId, action: "export", path: "/state.json", cookieCount: 3, origins: [] },
+      capture: { tabId, path: "/page.pdf", mimeType: "application/pdf", sizeBytes: 9, pages: 2 },
+    };
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+      supportedOperations: ["status", "storage", "capture"],
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ok: true,
+        result: results[event.request.operation] ?? { available: true, tabId, url: null },
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const stored = yield* toolkit
+      .handle("preview_storage", { tabId, action: "export" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(stored.at(-1)?.result).toEqual(results.storage);
+    const captured = yield* toolkit
+      .handle("preview_capture", { tabId, format: "pdf" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(captured.at(-1)?.result).toEqual(results.capture);
+    expect(
+      requests
+        .filter(({ operation }) => operation !== "status")
+        .map(({ operation, input, tabId, timeoutMs }) => ({ operation, input, tabId, timeoutMs })),
+    ).toEqual([
+      { operation: "storage", input: { action: "export" }, tabId, timeoutMs: 30_000 },
+      { operation: "capture", input: { format: "pdf" }, tabId, timeoutMs: 60_000 },
+    ]);
+  }).pipe(withPreviewScope),
+);
+
 describe("claimPreviewRecording", () => {
   it.effect("overlapping and repeated claims return the same retained recording", () =>
     Effect.gen(function* () {
