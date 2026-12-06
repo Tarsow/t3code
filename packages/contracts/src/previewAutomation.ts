@@ -514,8 +514,8 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
 export type PreviewAutomationWaitForInput = typeof PreviewAutomationWaitForInput.Type;
 
 export const PREVIEW_REQUEST_USER_DEFAULT_TIMEOUT_MS = 10 * 60_000;
-export const PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS = 30 * 60_000;
-export const PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH = 300;
+const PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS = 30 * 60_000;
+const PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH = 300;
 
 export const PreviewAutomationRequestUserInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
