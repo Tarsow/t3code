@@ -7,6 +7,8 @@ import {
   PreviewAutomationError,
   PreviewAutomationEvaluateInput,
   PreviewAutomationNavigateInput,
+  PreviewAutomationNetworkInput,
+  PreviewAutomationNetworkResult,
   PreviewAutomationOpenInput,
   PreviewAutomationRecordingArtifact,
   PreviewAutomationRecordingStatus,
@@ -190,7 +192,7 @@ export const PreviewEvaluateResult = Schema.Struct({
 const PreviewEvaluateTool = browserTool(
   Tool.make("preview_evaluate", {
     description:
-      "Run JavaScript in the page. It can change page state. Returns `{value}`, up to 64 KB. Needs your tab, or an unclaimed one. To read a tab the user drives, use `preview_snapshot`. Page tools write only on user request. Show results with `html_render`, never page tools.",
+      "Run JavaScript in the page. It can change page state. Returns `{value}`, up to 64 KB. Needs your tab, or an unclaimed one. To read a tab the user drives, use `preview_snapshot` or `preview_network`. Page tools write only on user request. Show results with `html_render`, never page tools.",
     parameters: PreviewAutomationEvaluateInput,
     success: PreviewEvaluateResult,
     failure: PreviewToolFailure,
@@ -207,6 +209,17 @@ const PreviewWaitForTool = readonlyBrowserTool(
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Wait for preview page condition"),
+);
+
+const PreviewNetworkTool = readonlyBrowserTool(
+  Tool.make("preview_network", {
+    description:
+      "Read the chosen tab's network log: requests since it opened, iframes included, newest first, with headers, status and timing. Filter, then pass `requestId` for one request with its bodies, or `includeBodies` for a list. Bodies cap at 64 KB; one the browser dropped reports `bodyUnavailable`. Cookie, authorization and token headers read [redacted] unless `includeSensitiveHeaders`. Works on a tab the user is driving. Use it instead of patching fetch with `preview_evaluate`.",
+    parameters: PreviewAutomationNetworkInput,
+    success: Schema.Struct({ ...PreviewAutomationNetworkResult.fields, ...presentationFields }),
+    failure: PreviewToolFailure,
+    dependencies,
+  }).annotate(Tool.Title, "Read preview network requests"),
 );
 
 const PreviewRecordingStartTool = safeBrowserTool(
@@ -245,6 +258,7 @@ export const PreviewToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  PreviewNetworkTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );
@@ -259,6 +273,7 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  PreviewNetworkTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );
