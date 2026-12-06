@@ -3908,16 +3908,18 @@ it.effect("agents read the network log of a tab a human drives, past a pending d
         requestHeaders: { authorization: "[redacted]" },
       });
       expect(listed.entries[0]).not.toHaveProperty("responseBody");
+      expect(listed.secretsWithheld).toBe(true);
+      // The human's session keeps its bodies and tokens, even when the agent asks for them.
       const full = yield* broker.invoke<PreviewAutomationNetworkResult>({
         scope,
         tabId,
         operation: "network",
-        input: { requestId: 1 },
+        input: { requestId: 1, includeSensitiveHeaders: true },
       });
-      expect(full.entries[0]).toMatchObject({
-        requestBody: { text: '{"name":"a"}' },
-        responseBody: { text: '{"error":"nope"}' },
-      });
+      expect(full).toMatchObject({ secretsWithheld: true, totalMatched: 1 });
+      expect(full.entries[0]).toMatchObject({ requestHeaders: { authorization: "[redacted]" } });
+      expect(full.entries[0]).not.toHaveProperty("requestBody");
+      expect(full.entries[0]).not.toHaveProperty("responseBody");
     }),
   ).pipe(Effect.provide(layer)),
 );

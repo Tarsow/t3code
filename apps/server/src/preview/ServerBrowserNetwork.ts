@@ -206,10 +206,16 @@ export class NetworkLog {
       }));
   }
 
+  /** `withholdSecrets` redacts headers and drops bodies, whatever the agent asked for. */
   async query(
-    input: NetworkQuery,
+    requested: NetworkQuery,
     remainingMs: () => number,
+    withholdSecrets = false,
   ): Promise<Omit<PreviewAutomationNetworkResult, "tabId">> {
+    const input = withholdSecrets
+      ? { ...requested, includeSensitiveHeaders: false, includeBodies: false }
+      : requested;
+    const withheld = withholdSecrets ? { secretsWithheld: true as const } : {};
     if (input.requestId !== undefined) {
       const record = this.records.find((candidate) => candidate.id === input.requestId);
       if (!record) {
@@ -219,11 +225,12 @@ export class NetworkLog {
         });
       }
       const entry = await this.describe(record, input, remainingMs);
-      const bodies = await this.bodies(record, remainingMs);
+      const bodies = withholdSecrets ? {} : await this.bodies(record, remainingMs);
       return {
         entries: [{ ...entry, ...bodies }],
         totalMatched: 1,
         droppedEntries: this.dropped,
+        ...withheld,
       };
     }
     const matched = this.records.filter(this.matcher(input)).reverse();
@@ -251,6 +258,7 @@ export class NetworkLog {
       totalMatched: matched.length,
       droppedEntries: this.dropped,
       ...(bodiesOmitted > 0 ? { bodiesOmitted } : {}),
+      ...withheld,
     };
   }
 

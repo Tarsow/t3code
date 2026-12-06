@@ -326,6 +326,22 @@ const tooLarge = () =>
     detail: { maximumBytes: CAPTURE_MAX_BYTES },
   });
 
+/** A print Chromium never finishes must not hold the capture lock past the request. */
+const beforeDeadline = <A>(work: Promise<A>, deadlineMs: number): Promise<A> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new DOMException("The PDF was not ready before the request's deadline.", "TimeoutError"),
+        ),
+      Math.max(0, deadlineMs - performance.now()),
+    );
+  });
+  work.catch(constVoid);
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+};
+
 const printPdf = async (
   cdp: CDPSession,
   input: Pick<PreviewAutomationCaptureInput, "landscape" | "printBackground" | "paperFormat">,
@@ -387,7 +403,7 @@ export const capture = async (
       height: png.readUInt32BE(20),
     };
   }
-  const pdf = await printPdf(cdp, input);
+  const pdf = await beforeDeadline(printPdf(cdp, input), deadlineMs);
   await writeFileAtomically(path, pdf, 0o644);
   const pages = pdfPageCount(pdf);
   return {

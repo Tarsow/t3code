@@ -805,6 +805,11 @@ export const PreviewAutomationNetworkResult = Schema.Struct({
       description: "Entries whose bodies did not fit this result. Read one with requestId.",
     }),
   ),
+  secretsWithheld: Schema.optional(
+    Schema.Literal(true).annotate({
+      description: "A human drives this tab, so bodies and sensitive headers are withheld.",
+    }),
+  ),
 });
 export type PreviewAutomationNetworkResult = typeof PreviewAutomationNetworkResult.Type;
 

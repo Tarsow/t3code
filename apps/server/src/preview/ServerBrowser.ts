@@ -3110,9 +3110,15 @@ const make = Effect.gen(function* () {
     // The log is read outside the input queue, so a human driving the tab never waits on it.
     if (request.operation === "network") {
       const { tabId: _tabId, ...query } = input as PreviewAutomationNetworkInput;
+      // A session the user drives keeps its cookies, tokens and form bodies from the agent.
+      const withholdSecrets = !tab.control.agentCanActNow(request.agentSessionId ?? "");
       return {
         tabId: tab.tabId,
-        ...(await tab.network.query(query, () => deadlineMs - performance.now() - 250)),
+        ...(await tab.network.query(
+          query,
+          () => deadlineMs - performance.now() - 250,
+          withholdSecrets,
+        )),
       };
     }
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
@@ -3213,6 +3219,8 @@ const make = Effect.gen(function* () {
     deadlineMs: number,
   ) => {
     const input = request.input as PreviewAutomationRequestUserInput;
+    // Throws on a closed tab before anything changes.
+    tab.control.beginUserRequest();
     // A later request replaces an earlier one, so an abandoned call cannot hold the tab.
     tab.handoff?.end({ _tag: "replaced" });
     const ended = Promise.withResolvers<HandoffEnd>();
@@ -3222,7 +3230,6 @@ const make = Effect.gen(function* () {
       end: ended.resolve,
     };
     tab.handoff = handoff;
-    tab.control.beginUserRequest();
     broadcastControl(tab);
     const timer = setTimeout(
       () => handoff.end({ _tag: "outcome", outcome: "timeout" }),

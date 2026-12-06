@@ -233,7 +233,7 @@ const PreviewWaitForTool = readonlyBrowserTool(
 const PreviewNetworkTool = readonlyBrowserTool(
   Tool.make("preview_network", {
     description:
-      "Read the chosen tab's network log: requests since it opened, iframes included, newest first, with headers, status and timing. Filter, then pass `requestId` for one request with its bodies, or `includeBodies` for a list. Bodies cap at 64 KB; one the browser dropped reports `bodyUnavailable`. Cookie, authorization and token headers read [redacted] unless `includeSensitiveHeaders`. Works on a tab the user is driving. Use it instead of patching fetch with `preview_evaluate`.",
+      "Read the chosen tab's network log: requests since it opened, iframes included, newest first, with headers, status and timing. Filter, then pass `requestId` for one request with its bodies, or `includeBodies` for a list. Bodies cap at 64 KB; one the browser dropped reports `bodyUnavailable`. Cookie, authorization and token headers read [redacted] unless `includeSensitiveHeaders`. Works on a tab the user is driving, without bodies or sensitive headers. Use it instead of patching fetch with `preview_evaluate`.",
     parameters: PreviewAutomationNetworkInput,
     success: Schema.Struct({ ...PreviewAutomationNetworkResult.fields, ...presentationFields }),
     failure: PreviewToolFailure,
