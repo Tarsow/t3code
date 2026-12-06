@@ -12,6 +12,7 @@ import {
   OrchestratorMcpFailure,
   type ToolActivityIcon,
   type ThreadId,
+  type PreviewAutomationCaptureResult,
   type PreviewAutomationOperation,
   type PreviewAutomationOpenInput,
   type PreviewAutomationRecordingStatus,
@@ -20,6 +21,7 @@ import {
   type PreviewAutomationSnapshot,
   type PreviewAutomationSnapshotMetadata,
   type PreviewAutomationStatus,
+  type PreviewAutomationStorageResult,
   type PreviewTabId,
 } from "@t3tools/contracts";
 
@@ -112,6 +114,10 @@ const invokeTargeted = <A extends object>(
     })),
   );
 };
+
+const STORAGE_TIMEOUT_MS = 30_000;
+// A long page can take a while to print or paint in full.
+const CAPTURE_TIMEOUT_MS = 60_000;
 
 const decodeActInput = Record.map(PreviewAutomationActInputs, (schema) =>
   Schema.decodeUnknownEffect(schema),
@@ -287,6 +293,12 @@ const handlers = {
       const artifact = yield* claimPreviewRecording(scope.thread.threadId, response.result);
       return { ...artifact, ...(response.toolIcon ? { toolIcon: response.toolIcon } : {}) };
     }),
+  ),
+  preview_storage: McpToolAccess.actsAsCaller((input) =>
+    invokeTargeted<PreviewAutomationStorageResult>("storage", input, STORAGE_TIMEOUT_MS),
+  ),
+  preview_capture: McpToolAccess.readsAsCaller((input) =>
+    invokeTargeted<PreviewAutomationCaptureResult>("capture", input, CAPTURE_TIMEOUT_MS),
   ),
 } satisfies McpToolAccess.Handlers<typeof PreviewToolkit.tools>;
 

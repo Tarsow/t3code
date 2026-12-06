@@ -354,6 +354,16 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "browser",
     "browser",
   ),
+  preview_storage: tool(
+    ["Update", "Updating", "Updated", "the preview browser's sign-in"],
+    "browser",
+    "browser",
+  ),
+  preview_capture: tool(
+    ["Save", "Saving", "Saved", "the preview page to a file"],
+    "browser",
+    "browser",
+  ),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],

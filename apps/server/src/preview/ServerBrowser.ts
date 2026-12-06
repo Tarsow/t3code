@@ -18,6 +18,7 @@ import {
   PreviewViewportSetting as PreviewViewportSettingSchema,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type PreviewAutomationActionEvent,
+  type PreviewAutomationCaptureInput,
   type PreviewAutomationClickInput,
   type PreviewAutomationDialogInput,
   type PreviewAutomationConsoleEntry,
@@ -36,6 +37,7 @@ import {
   type PreviewAutomationSetColorSchemeInput,
   type PreviewAutomationSnapshotInput,
   type PreviewAutomationStatus,
+  type PreviewAutomationStorageInput,
   type PreviewAutomationTypeInput,
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
@@ -93,6 +95,7 @@ import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
+import * as ServerBrowserStorage from "./ServerBrowserStorage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
@@ -576,6 +579,7 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "status",
   "snapshot",
   "waitFor",
+  "capture",
 ]);
 
 const AGENT_TAB_LIMIT = 8;
@@ -3303,6 +3307,43 @@ const make = Effect.gen(function* () {
       case "recordingStart": {
         const recording = await startRecording(tab);
         return { tabId: tab.tabId, recording: true, startedAt: recording.startedAt };
+      }
+      case "storage": {
+        const { action, origins, path } = input as PreviewAutomationStorageInput;
+        const scope = origins === undefined ? {} : { origins };
+        const result = await recordAction(tab, `storage ${action}`, () =>
+          action === "clear"
+            ? ServerBrowserStorage.clearStorage(tab.page, tab.cdp, scope)
+            : action === "import"
+              ? ServerBrowserStorage.importStorage(tab.page, scope, path ?? "")
+              : ServerBrowserStorage.exportStorage(
+                  tab.page,
+                  scope,
+                  path ??
+                    ServerBrowserStorage.artifactPath(
+                      config.browserArtifactsDir,
+                      "storage",
+                      tab.page.url(),
+                      "json",
+                    ),
+                ),
+        );
+        return { tabId: tab.tabId, action, ...result };
+      }
+      case "capture": {
+        const { path, ...options } = input as PreviewAutomationCaptureInput;
+        const target =
+          path ??
+          ServerBrowserStorage.artifactPath(
+            config.browserArtifactsDir,
+            "capture",
+            tab.page.url(),
+            options.format,
+          );
+        const captured = await withScreencastsPaused(tab, () =>
+          ServerBrowserStorage.capture(tab.page, tab.cdp, options, target, deadlineMs),
+        );
+        return { tabId: tab.tabId, ...captured };
       }
     }
   };

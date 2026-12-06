@@ -3,6 +3,8 @@ import {
   OrchestratorMcpFailure,
   ToolActivityIcon,
   PreviewAutomationActInput,
+  PreviewAutomationCaptureInput,
+  PreviewAutomationCaptureResult,
   PreviewAutomationDialogInput,
   PreviewAutomationError,
   PreviewAutomationEvaluateInput,
@@ -18,6 +20,8 @@ import {
   PreviewAutomationSnapshot,
   PreviewAutomationSnapshotMetadata,
   PreviewAutomationStatus,
+  PreviewAutomationStorageInput,
+  PreviewAutomationStorageResult,
   PreviewAutomationTabTargetInput,
   PreviewAutomationWaitForInput,
 } from "@t3tools/contracts";
@@ -234,6 +238,29 @@ const PreviewRecordingStopTool = safeBrowserTool(
   }).annotate(Tool.Title, "Stop browser recording"),
 );
 
+const PreviewStorageTool = browserTool(
+  Tool.make("preview_storage", {
+    description:
+      "Save or restore a sign-in. export writes the tab profile's cookies and its origin's localStorage to a 0600 JSON file (Playwright storage state) and returns `path` and counts, never values. import adds a file's cookies and restores localStorage only in origins open in the tab; open the site first, then reload. clear deletes cookies and site storage, all of them unless `origins` is given. Needs your tab, or an unclaimed one.",
+    parameters: PreviewAutomationStorageInput,
+    success: Schema.Struct({ ...PreviewAutomationStorageResult.fields, ...presentationFields }),
+    failure: PreviewToolFailure,
+    dependencies,
+  }).annotate(Tool.Title, "Save or restore browser sign-in"),
+);
+
+// Not read-only: it writes the file.
+const PreviewCaptureTool = safeBrowserTool(
+  Tool.make("preview_capture", {
+    description:
+      "Save the chosen tab as a PDF, or a PNG of the whole page (`fullPage=false`: the viewport). Returns the file's `path`, up to 50 MiB. Works on a tab the user is driving.",
+    parameters: PreviewAutomationCaptureInput,
+    success: Schema.Struct({ ...PreviewAutomationCaptureResult.fields, ...presentationFields }),
+    failure: PreviewToolFailure,
+    dependencies,
+  }).annotate(Tool.Title, "Save page as PDF or PNG"),
+);
+
 export const PreviewToolkit = Toolkit.make(
   PreviewDialogTool,
   PreviewStatusTool,
@@ -247,6 +274,8 @@ export const PreviewToolkit = Toolkit.make(
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
+  PreviewStorageTool,
+  PreviewCaptureTool,
 );
 
 export const PreviewStandardToolkit = Toolkit.make(
@@ -261,6 +290,8 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewWaitForTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
+  PreviewStorageTool,
+  PreviewCaptureTool,
 );
 
 export const PreviewSnapshotToolkit = Toolkit.make(PreviewSnapshotTool);
