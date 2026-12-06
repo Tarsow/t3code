@@ -34,6 +34,7 @@ export class SessionControl {
   private pending: Promise<void> = Promise.resolve();
   private readonly handoff = new Set<Promise<void>>();
   private owner: string | null = null;
+  private userRequest = false;
   private epoch = 0;
   private closed = false;
 
@@ -48,6 +49,11 @@ export class SessionControl {
 
   get generation() {
     return this.epoch;
+  }
+
+  /** True while the agent waits for the user to do a step it asked for. */
+  get awaitingUser() {
+    return this.userRequest;
   }
 
   private enqueue<A>(run: () => Promise<A>): Promise<A> {
@@ -88,6 +94,22 @@ export class SessionControl {
     this.onGenerationChange();
   }
 
+  /**
+   * Holds agents off the tab, as human control does, even before a viewer takes it;
+   * viewers take and release control as usual meanwhile. A new generation refuses queued agent work.
+   */
+  beginUserRequest() {
+    this.assertOpen();
+    this.userRequest = true;
+    this.changeOwner(this.owner);
+  }
+
+  endUserRequest() {
+    if (!this.userRequest) return;
+    this.userRequest = false;
+    this.changeOwner(this.owner);
+  }
+
   private async action<A>(allowed: () => boolean, run: () => Promise<A>, deadlineMs?: number) {
     this.assertOpen();
     if (!allowed())
@@ -118,18 +140,18 @@ export class SessionControl {
           reason: "agentMismatch",
         }),
       );
-    if (this.owner !== null)
+    if (this.owner !== null || this.userRequest)
       return Promise.reject(
         new BrowserControlInterrupted({
           message: "A human controls this tab.",
           reason: "humanControl",
         }),
       );
-    return this.action(() => this.agentMayAct(agentId) && this.owner === null, run, deadlineMs);
+    return this.action(() => this.agentCanActNow(agentId), run, deadlineMs);
   }
 
   agentCanActNow(agentId: string) {
-    return this.agentMayAct(agentId) && this.owner === null;
+    return this.agentMayAct(agentId) && this.owner === null && !this.userRequest;
   }
 
   /** Read without control or queueing so agents can observe without delaying human input. */
@@ -207,6 +229,7 @@ export class SessionControl {
   async close() {
     if (!this.closed) {
       this.closed = true;
+      this.userRequest = false;
       this.changeOwner(null);
     }
     await this.tail;

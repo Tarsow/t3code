@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type PreviewAutomationLoadError,
+  type PreviewAutomationRequestUserResult,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
@@ -4071,6 +4072,161 @@ it.effect("a popup opens in its opener's appearance", () =>
       let event = yield* PubSub.take(events);
       while (event.type !== "opened") event = yield* PubSub.take(events);
       expect(event.snapshot.colorScheme).toBe("dark");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+type ViewerControl = Extract<ServerBrowser.ServerBrowserViewerOutput, { _tag: "control" }>;
+const nextControl = (
+  viewer: ServerBrowser.ServerBrowserViewer,
+  matches: (control: ViewerControl) => boolean,
+) =>
+  Effect.gen(function* () {
+    for (;;) {
+      const item = yield* Queue.take(viewer.output);
+      if (item._tag === "control" && matches(item)) return item;
+    }
+  });
+const requestUser = (tabId: PreviewTabId, input: Record<string, unknown>, timeoutMs = 60_000) =>
+  Effect.gen(function* () {
+    const broker = yield* Broker.PreviewAutomationBroker;
+    return yield* broker
+      .invoke<PreviewAutomationRequestUserResult>({
+        scope,
+        tabId,
+        operation: "requestUser",
+        input: { message: "Tick the captcha", ...input },
+        timeoutMs,
+      })
+      .pipe(Effect.forkScoped);
+  });
+const agentEvaluate = (tabId: PreviewTabId) =>
+  Effect.gen(function* () {
+    const broker = yield* Broker.PreviewAutomationBroker;
+    return yield* broker.invoke<string>({
+      scope,
+      tabId,
+      operation: "evaluate",
+      input: { expression: "1" },
+    });
+  });
+
+it.effect(
+  "a user request lets the first viewer to act drive the page, then hands it straight back",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { browser, broker, tabId } = yield* ready;
+        const manager = yield* Manager.PreviewManager;
+        const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+        const other = yield* browser.attachViewer(viewerInput(tabId, true));
+        const request = yield* requestUser(tabId, {});
+        const asked = yield* nextControl(viewer, (control) => control.handoff !== null);
+        expect(asked).toMatchObject({
+          controller: "agent",
+          handoff: { message: "Tick the captcha" },
+        });
+        const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+        expect(sessions.find((session) => session.tabId === tabId)?.revealRequest?.force).toBe(
+          true,
+        );
+        expect(yield* agentEvaluate(tabId).pipe(Effect.flip)).toMatchObject({
+          _tag: "PreviewAutomationControlInterruptedError",
+          reason: "humanControl",
+        });
+        const status = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          tabId,
+          operation: "status",
+          input: {},
+        });
+        expect(status.control?.owner).toBe("human");
+
+        // No Take control: the click itself takes the tab for this viewer and reaches the page.
+        const cdp = contexts[0]!.sessions.at(-2)!;
+        const press = { type: "mouse", button: "left", x: 10, y: 10, clickCount: 1, modifiers: 0 };
+        yield* viewer.input({ ...press, action: "down", buttons: 1 });
+        expect(cdp.send).toHaveBeenCalledWith(
+          "Input.dispatchMouseEvent",
+          expect.objectContaining({ type: "mousePressed", x: 10, y: 10 }),
+        );
+        yield* nextControl(other, (control) => control.controller === "another-viewer");
+
+        yield* other.input({ type: "handoff", id: "stale", outcome: "declined" });
+        yield* viewer.input({ type: "handoff", id: asked.handoff!.id, outcome: "done" });
+        expect(yield* Fiber.join(request)).toEqual({
+          tabId,
+          outcome: "done",
+          url: null,
+          title: null,
+        });
+        // The held button is released, and the agent acts in its very next call.
+        expect(yield* agentEvaluate(tabId)).toBe("evaluated");
+        expect(cdp.send).toHaveBeenCalledWith(
+          "Input.dispatchMouseEvent",
+          expect.objectContaining({ type: "mouseReleased", button: "left" }),
+        );
+        expect(yield* nextControl(viewer, (control) => control.handoff === null)).toMatchObject({
+          controller: "agent",
+        });
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["declined", "condition", "timeout"] as const)(
+  "a user request ends as %s and gives the agent its tab back",
+  (outcome) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { browser, broker, tabId } = yield* ready;
+        const page = contexts[0]!.page;
+        const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+        const request = yield* requestUser(
+          tabId,
+          outcome === "condition" ? { until: { urlIncludes: "/signed-in" } } : {},
+          outcome === "timeout" ? 50 : 60_000,
+        );
+        const asked = yield* nextControl(viewer, (control) => control.handoff !== null);
+        yield* viewer.input({ type: "key", action: "down", key: "a", code: "KeyA", modifiers: 0 });
+        yield* nextControl(viewer, (control) => control.controller === "you");
+        if (outcome === "declined")
+          yield* viewer.input({ type: "handoff", id: asked.handoff!.id, outcome });
+        if (outcome === "condition") page.commit("https://example.test/signed-in");
+        expect(yield* Fiber.join(request)).toMatchObject({ tabId, outcome });
+        expect(yield* agentEvaluate(tabId)).toBe("evaluated");
+        const status = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          tabId,
+          operation: "status",
+          input: {},
+        });
+        expect(status.control?.owner).toBe("agent");
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a later user request replaces an earlier one, and closing the tab ends it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const first = yield* requestUser(tabId, {});
+      yield* Effect.yieldNow;
+      const second = yield* requestUser(tabId, { message: "Enter the 2FA code" });
+      expect(yield* Fiber.join(first).pipe(Effect.flip)).toMatchObject({
+        _tag: "PreviewAutomationControlInterruptedError",
+        reason: "interrupted",
+      });
+      const manager = yield* Manager.PreviewManager;
+      yield* manager.close({ threadId: scope.thread.threadId, tabId });
+      expect(yield* Fiber.join(second).pipe(Effect.flip)).toMatchObject({
+        _tag: "PreviewAutomationControlInterruptedError",
+        reason: "closed",
+      });
+      expect(
+        yield* broker
+          .invoke<void>({ scope, tabId, operation: "evaluate", input: { expression: "1" } })
+          .pipe(Effect.flip),
+      ).toMatchObject({ _tag: "PreviewAutomationTabNotFoundError" });
     }),
   ).pipe(Effect.provide(layer)),
 );

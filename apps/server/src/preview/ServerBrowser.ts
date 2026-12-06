@@ -30,6 +30,8 @@ import {
   type PreviewAutomationOpenInput,
   type PreviewAutomationPressInput,
   type PreviewAutomationRequest,
+  type PreviewAutomationRequestUserInput,
+  type PreviewAutomationRequestUserOutcome,
   type PreviewAutomationResizeInput,
   type PreviewAutomationScrollInput,
   type PreviewAutomationSelectInput,
@@ -331,6 +333,8 @@ export type ServerBrowserViewerOutput =
         readonly defaultValue: string;
         readonly authChallengeId?: string;
       } | null;
+      /** A step the agent asked the user to do; any operating viewer may drive the page for it. */
+      readonly handoff: { readonly id: string; readonly message: string } | null;
     }
   | {
       readonly _tag: "probe";
@@ -435,6 +439,8 @@ interface ViewerState {
     readonly session: CDPSession;
   } | null;
   readonly push: (output: ServerBrowserViewerOutput) => void;
+  /** Gives up this viewer's control, releasing the keys and buttons it holds down. */
+  readonly release: () => Promise<void>;
   readonly pause: () => Promise<void>;
   readonly resume: () => Promise<void>;
   paused: boolean;
@@ -479,6 +485,18 @@ interface PendingDialog {
   readonly dismiss: () => Promise<void>;
 }
 
+type HandoffEnd =
+  | { readonly _tag: "outcome"; readonly outcome: PreviewAutomationRequestUserOutcome }
+  | { readonly _tag: "replaced" }
+  | { readonly _tag: "closed" };
+
+/** A `requestUser` call waiting on the user; `end` settles it once, from whichever ending comes first. */
+interface Handoff {
+  readonly id: string;
+  readonly message: string;
+  readonly end: (end: HandoffEnd) => void;
+}
+
 interface ServerTab {
   readonly threadId: ThreadId;
   readonly tabId: string;
@@ -515,6 +533,7 @@ interface ServerTab {
     readonly offeredTo: string | null;
   } | null;
   dialog: PendingDialog | null;
+  handoff: Handoff | null;
   /** Released when an HTTP auth challenge holds a navigation until it is answered. */
   readonly authWaiters: Set<() => void>;
   setting: PreviewViewportSetting;
@@ -576,6 +595,23 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "status",
   "snapshot",
   "waitFor",
+]);
+
+/** A viewer holds the tab, or the agent handed it to the user and waits for them. */
+const humanHolds = (tab: ServerTab) => tab.control.controller !== null || tab.control.awaitingUser;
+
+/** Viewer input that, during a handoff nobody has taken yet, takes control for its viewer. */
+const HANDOFF_TAKING_INPUTS: ReadonlySet<unknown> = new Set([
+  "mouse",
+  "wheel",
+  "key",
+  "text",
+  "probe",
+  "navigate",
+  "history",
+  "reload",
+  "stopLoading",
+  "dialog",
 ]);
 
 const AGENT_TAB_LIMIT = 8;
@@ -895,6 +931,7 @@ const make = Effect.gen(function* () {
                 : "unclaimed",
         generation: tab.control.generation,
         dialog: viewerDialogStatus(tab),
+        handoff: tab.handoff && { id: tab.handoff.id, message: tab.handoff.message },
       });
   };
 
@@ -1270,6 +1307,7 @@ const make = Effect.gen(function* () {
     const end =
       (tab.desktop || reopening) && !closeSession && sessionOpen(tab) ? "reconnect" : "gone";
     for (const viewer of tab.viewers) viewer.push({ _tag: end });
+    tab.handoff?.end({ _tag: "closed" });
     void tab.control.close().catch(constVoid);
     if (tab.desktop) void tab.desktop.close().catch(constVoid);
     else {
@@ -1426,6 +1464,7 @@ const make = Effect.gen(function* () {
       downloads: [],
       fileChooser: null,
       dialog: null,
+      handoff: null,
       authWaiters: new Set(),
       setting: snapshot.viewport ?? FILL_PREVIEW_VIEWPORT,
       desktopSetting: snapshot.viewport ?? FILL_PREVIEW_VIEWPORT,
@@ -2200,7 +2239,7 @@ const make = Effect.gen(function* () {
   };
 
   const tabOwner = (tab: ServerTab) =>
-    tab.control.controller !== null
+    humanHolds(tab)
       ? ("human" as const)
       : tab.control.agentId !== null
         ? ("agent" as const)
@@ -3071,7 +3110,7 @@ const make = Effect.gen(function* () {
           message: "This tab has no agent owner. Ask the user to close it in the browser panel.",
           reason: "unclaimedTab",
         });
-      if (tab.control.controller !== null)
+      if (humanHolds(tab))
         throw new BrowserControlInterrupted({
           message: "A human controls this tab.",
           reason: "humanControl",
@@ -3082,7 +3121,7 @@ const make = Effect.gen(function* () {
     }
     // Resolve dialogs outside the queue, with ownership checked, to unblock waiting clicks.
     if (request.operation === "dialog") {
-      if (tab.control.controller !== null)
+      if (humanHolds(tab))
         throw new BrowserControlInterrupted({
           message: "A human controls this tab.",
           reason: "humanControl",
@@ -3097,6 +3136,8 @@ const make = Effect.gen(function* () {
       await resolveDialog(tab, { accept, promptText, authChallengeId });
       return statusWithTitle(tab, request.agentSessionId);
     }
+    // Waits outside the tab's queue for its whole length, so the user's input is never held behind it.
+    if (request.operation === "requestUser") return requestUser(tab, request, deadlineMs);
     const agentSessionId = request.agentSessionId!;
 
     if (
@@ -3135,6 +3176,85 @@ const make = Effect.gen(function* () {
       },
       deadlineMs,
     );
+  };
+
+  /** Ends a handoff that is still the tab's own, handing the tab straight back to its agent. */
+  const finishHandoff = (tab: ServerTab, handoff: Handoff) => {
+    if (tab.handoff !== handoff) return;
+    tab.handoff = null;
+    if (tab.closing) return;
+    tab.control.endUserRequest();
+    const owner = tab.control.controller;
+    if (owner !== null) {
+      const viewer = [...tab.viewers].find((candidate) => candidate.id === owner);
+      // Control changes hands synchronously; only the release of held keys and buttons drains.
+      void (viewer ? viewer.release() : tab.control.release(owner)).catch(constVoid);
+    }
+    // The user may have changed the page, so the agent must look again before it acts.
+    ServerBrowserPage.invalidateRefs(tab.page);
+    broadcastControl(tab);
+  };
+
+  const requestUser = async (
+    tab: ServerTab,
+    request: PreviewAutomationRequest,
+    deadlineMs: number,
+  ) => {
+    const input = request.input as PreviewAutomationRequestUserInput;
+    // A later request replaces an earlier one, so an abandoned call cannot hold the tab.
+    tab.handoff?.end({ _tag: "replaced" });
+    const ended = Promise.withResolvers<HandoffEnd>();
+    const handoff: Handoff = {
+      id: NodeCrypto.randomUUID(),
+      message: input.message,
+      end: ended.resolve,
+    };
+    tab.handoff = handoff;
+    tab.control.beginUserRequest();
+    broadcastControl(tab);
+    const timer = setTimeout(
+      () => handoff.end({ _tag: "outcome", outcome: "timeout" }),
+      Math.max(0, deadlineMs - performance.now()),
+    );
+    const watch = new AbortController();
+    try {
+      await runPromise(
+        manager.requestReveal({ threadId: tab.threadId, tabId: tab.tabId, force: true }),
+      ).catch(constVoid);
+      if (input.until) {
+        // Checks read the page outside the tab's queue, so they never delay the user's input.
+        void ServerBrowserPage.waitFor(
+          tab.page,
+          { ...input.until, timeoutMs: Math.max(1, deadlineMs - performance.now()) },
+          watch.signal,
+        ).then(() => handoff.end({ _tag: "outcome", outcome: "condition" }), constVoid);
+      }
+      const end = await ended.promise;
+      if (end._tag === "replaced")
+        throw new BrowserControlInterrupted({
+          message: "A later preview_request_user call replaced this one.",
+          reason: "interrupted",
+        });
+      if (end._tag === "closed")
+        throw new BrowserControlInterrupted({
+          message: "This browser tab is closed.",
+          reason: "closed",
+        });
+      finishHandoff(tab, handoff);
+      const url = statusUrlOf(tab);
+      const title =
+        url === null || tab.dialog
+          ? null
+          : await withinStatusDeadline(
+              tab.page.title().catch(() => ""),
+              () => "",
+            ).then((read) => read || null);
+      return { tabId: tab.tabId, outcome: end.outcome, url, title };
+    } finally {
+      clearTimeout(timer);
+      watch.abort();
+      finishHandoff(tab, handoff);
+    }
   };
 
   const executeTabOperation = async (
@@ -3855,6 +3975,13 @@ const make = Effect.gen(function* () {
           }
         }
       },
+      release: () =>
+        tab.control.release(viewer.id, async () => {
+          await releaseViewerInput(viewer, session);
+          viewer.requestedSize = null;
+          // The released viewer's size no longer applies to a hidden desktop tab.
+          if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
+        }),
       pause: () => {
         screencastParams = screencastParams.then(() =>
           session.send("Page.stopScreencast").then(constVoid, constVoid),
@@ -4003,20 +4130,34 @@ const make = Effect.gen(function* () {
           const message = asRecord(raw);
           if (!message) return;
           try {
+            // A handoff needs no Take control: the first viewer to act on the page takes it.
+            // Taking is synchronous, so the input that follows queues as this viewer's.
+            if (
+              tab.handoff &&
+              tab.control.controller === null &&
+              HANDOFF_TAKING_INPUTS.has(message.type)
+            ) {
+              const taking = tab.control.take(viewer.id);
+              broadcastControl(tab);
+              void taking.then(() => pushFileChooser(tab), constVoid);
+            }
             if (message.type === "takeControl") {
               const taking = tab.control.take(viewer.id);
               broadcastControl(tab);
               await taking;
               pushFileChooser(tab);
             } else if (message.type === "releaseControl") {
-              const releasing = tab.control.release(viewer.id, async () => {
-                await releaseViewerInput(viewer, session);
-                viewer.requestedSize = null;
-                // The released viewer's size no longer applies to a hidden desktop tab.
-                if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
-              });
+              const releasing = viewer.release();
               broadcastControl(tab);
               await releasing;
+            } else if (message.type === "handoff") {
+              const handoff = tab.handoff;
+              if (
+                handoff &&
+                message.id === handoff.id &&
+                (message.outcome === "done" || message.outcome === "declined")
+              )
+                handoff.end({ _tag: "outcome", outcome: message.outcome });
             } else if (
               message.type === "dialog" &&
               tab.control.controller === viewer.id &&

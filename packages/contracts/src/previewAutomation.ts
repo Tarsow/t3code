@@ -51,6 +51,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "requestUser",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -511,6 +512,61 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
   }),
 );
 export type PreviewAutomationWaitForInput = typeof PreviewAutomationWaitForInput.Type;
+
+export const PREVIEW_REQUEST_USER_DEFAULT_TIMEOUT_MS = 10 * 60_000;
+export const PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS = 30 * 60_000;
+export const PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH = 300;
+
+export const PreviewAutomationRequestUserInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  message: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH),
+  ).annotate({
+    description: "Plain-text step for the user, such as 'Tick the captcha, then click Next'.",
+  }),
+  until: Schema.optional(
+    Schema.Struct({
+      selector: Schema.optional(LegacySelector),
+      text: Schema.optional(NonBlankString),
+      urlIncludes: Schema.optional(TrimmedNonEmptyString),
+    }).check(
+      Schema.makeFilter(
+        (until) =>
+          until.selector !== undefined ||
+          until.text !== undefined ||
+          until.urlIncludes !== undefined ||
+          "Provide at least one until condition.",
+      ),
+    ),
+  ).annotate({
+    description: "Also return once all of these match, as in preview_wait_for.",
+  }),
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThan(0)).check(
+      Schema.isLessThanOrEqualTo(PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS),
+    ),
+  ).annotate({ description: "Default 600000 (10 min), max 1800000." }),
+});
+export type PreviewAutomationRequestUserInput = typeof PreviewAutomationRequestUserInput.Type;
+
+export const PreviewAutomationRequestUserOutcome = Schema.Literals([
+  "done",
+  "declined",
+  "condition",
+  "timeout",
+]);
+export type PreviewAutomationRequestUserOutcome = typeof PreviewAutomationRequestUserOutcome.Type;
+
+export const PreviewAutomationRequestUserResult = Schema.Struct({
+  tabId: PreviewTabId,
+  outcome: PreviewAutomationRequestUserOutcome.annotate({
+    description:
+      "done or declined: the user's answer. condition: `until` matched. timeout: no answer.",
+  }),
+  url: Schema.NullOr(Schema.String),
+  title: Schema.NullOr(Schema.String),
+});
+export type PreviewAutomationRequestUserResult = typeof PreviewAutomationRequestUserResult.Type;
 
 export const PreviewAutomationConsoleEntry = Schema.Struct({
   level: Schema.String,

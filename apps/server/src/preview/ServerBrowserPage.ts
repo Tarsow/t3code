@@ -1289,7 +1289,12 @@ export const evaluate = async (
   return value;
 };
 
-export const waitFor = async (page: Page, input: PreviewAutomationWaitForInput) => {
+/** An aborted wait stops polling and rejects. */
+export const waitFor = async (
+  page: Page,
+  input: PreviewAutomationWaitForInput,
+  signal?: AbortSignal,
+) => {
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locator = targetLocator(page, input);
   const { text, urlIncludes } = input;
@@ -1307,7 +1312,11 @@ export const waitFor = async (page: Page, input: PreviewAutomationWaitForInput) 
   if (urlIncludes !== undefined) checks.push(async () => page.url().includes(urlIncludes));
   // `count()` and `evaluate()` take no timeout; a stalled check would hold the tab's control queue.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stop = constVoid;
   const expired = new Promise<never>((_, reject) => {
+    stop = () => reject(signal?.reason);
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
     timer = setTimeout(
       () =>
         reject(
@@ -1327,6 +1336,7 @@ export const waitFor = async (page: Page, input: PreviewAutomationWaitForInput) 
     }
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 };
 
