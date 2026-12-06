@@ -51,6 +51,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "network",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -529,6 +530,133 @@ export const PreviewAutomationNetworkEntry = Schema.Struct({
   timestamp: Schema.String,
 });
 export type PreviewAutomationNetworkEntry = typeof PreviewAutomationNetworkEntry.Type;
+
+/** Playwright's request resource types. */
+export const PREVIEW_NETWORK_RESOURCE_TYPES = [
+  "document",
+  "stylesheet",
+  "image",
+  "media",
+  "font",
+  "script",
+  "texttrack",
+  "xhr",
+  "fetch",
+  "eventsource",
+  "websocket",
+  "manifest",
+  "other",
+] as const;
+export const PREVIEW_NETWORK_LIST_LIMIT_MAX = 100;
+
+const HttpStatus = Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 }));
+const NetworkRequestId = Schema.Int.check(Schema.isGreaterThan(0));
+
+export const PreviewAutomationNetworkInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  requestId: Schema.optional(NetworkRequestId).annotate({
+    description: "One request in full, with bodies. Other filters are ignored.",
+  }),
+  urlIncludes: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
+  method: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(16))),
+  status: Schema.optional(HttpStatus),
+  minStatus: Schema.optional(HttpStatus),
+  maxStatus: Schema.optional(HttpStatus),
+  failedOnly: Schema.optional(
+    Schema.Boolean.annotate({ description: "Only requests that never got a response." }),
+  ),
+  resourceTypes: Schema.optional(
+    Schema.Array(Schema.Literals(PREVIEW_NETWORK_RESOURCE_TYPES)).check(Schema.isMaxLength(13)),
+  ),
+  sinceRequestId: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: "Only requests with a larger id.",
+  }),
+  sinceMs: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: "Only requests started in the last this many milliseconds.",
+  }),
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: PREVIEW_NETWORK_LIST_LIMIT_MAX })),
+  ).annotate({ description: "Default 20, newest first." }),
+  includeBodies: Schema.optional(
+    Schema.Boolean.annotate({ description: "Add request and response bodies. Default false." }),
+  ),
+  includeSensitiveHeaders: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "Show cookie, authorization and token header values. Default false.",
+    }),
+  ),
+}).check(
+  Schema.makeFilter((input) => {
+    if (input.status !== undefined && (input.minStatus ?? input.maxStatus) !== undefined) {
+      return "Provide status, or minStatus/maxStatus, not both.";
+    }
+    if (
+      input.minStatus !== undefined &&
+      input.maxStatus !== undefined &&
+      input.minStatus > input.maxStatus
+    ) {
+      return "minStatus must not exceed maxStatus.";
+    }
+    return true;
+  }),
+);
+export type PreviewAutomationNetworkInput = typeof PreviewAutomationNetworkInput.Type;
+
+export const PreviewAutomationNetworkBody = Schema.Struct({
+  text: Schema.optional(Schema.String),
+  sizeBytes: Schema.Int,
+  truncated: Schema.optional(Schema.Boolean),
+  binary: Schema.optional(Schema.Boolean),
+});
+export type PreviewAutomationNetworkBody = typeof PreviewAutomationNetworkBody.Type;
+
+const NetworkHeaders = Schema.Record(Schema.String, Schema.String);
+
+export const PreviewAutomationNetworkRequest = Schema.Struct({
+  id: NetworkRequestId,
+  url: Schema.String,
+  method: Schema.String,
+  resourceType: Schema.String,
+  status: Schema.NullOr(Schema.Int),
+  statusText: Schema.optional(Schema.String),
+  /** No response yet and no failure. */
+  pending: Schema.optional(Schema.Boolean),
+  failed: Schema.Boolean,
+  errorText: Schema.optional(Schema.String),
+  mimeType: Schema.optional(Schema.String),
+  startedAt: Schema.String,
+  durationMs: Schema.optional(Schema.Number),
+  requestHeaders: NetworkHeaders,
+  responseHeaders: Schema.optional(NetworkHeaders),
+  sizes: Schema.optional(
+    Schema.Struct({
+      requestHeadersBytes: Schema.Int,
+      requestBodyBytes: Schema.Int,
+      responseHeadersBytes: Schema.Int,
+      responseBodyBytes: Schema.Int,
+    }),
+  ),
+  requestBody: Schema.optional(PreviewAutomationNetworkBody),
+  responseBody: Schema.optional(PreviewAutomationNetworkBody),
+  /** The browser no longer holds the response body, as after a navigation or for a redirect. */
+  bodyUnavailable: Schema.optional(Schema.Boolean),
+});
+export type PreviewAutomationNetworkRequest = typeof PreviewAutomationNetworkRequest.Type;
+
+export const PreviewAutomationNetworkResult = Schema.Struct({
+  tabId: PreviewTabId,
+  entries: Schema.Array(PreviewAutomationNetworkRequest),
+  totalMatched: Schema.Int,
+  droppedEntries: Schema.Int.annotate({
+    description: "Older requests the log no longer holds. It keeps the latest 500 per tab.",
+  }),
+  bodiesOmitted: Schema.optional(
+    Schema.Int.annotate({
+      description: "Entries whose bodies did not fit this result. Read one with requestId.",
+    }),
+  ),
+});
+export type PreviewAutomationNetworkResult = typeof PreviewAutomationNetworkResult.Type;
 
 export const PreviewAutomationActionEvent = Schema.Struct({
   id: Schema.String,

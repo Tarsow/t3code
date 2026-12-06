@@ -13,6 +13,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type PreviewAutomationLoadError,
+  type PreviewAutomationNetworkResult,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
@@ -3488,6 +3489,96 @@ it.effect(
         expect(retaken).toMatchObject({ reason: "humanControl" });
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect("agents read the network log of a tab a human drives, past a pending dialog", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const broker = yield* Broker.PreviewAutomationBroker;
+      const manager = yield* Manager.PreviewManager;
+      yield* Effect.yieldNow;
+      const opened = yield* manager.open({
+        threadId: scope.thread.threadId,
+        url: "http://localhost:5173/mine",
+        runtime: "server",
+      });
+      const tabId = PreviewTabId.make(opened.tabId);
+      yield* browser.attachViewer(viewerInput(tabId, true));
+      const page = contexts[0]!.page;
+      const headers = { authorization: "Bearer secret", "content-type": "application/json" };
+      const request = {
+        url: () => "http://localhost:5173/api/save",
+        method: () => "POST",
+        resourceType: () => "fetch",
+        headers: () => headers,
+        allHeaders: async () => headers,
+        postDataBuffer: () => Buffer.from('{"name":"a"}'),
+        failure: () => null,
+        sizes: async () => ({
+          requestBodySize: 12,
+          requestHeadersSize: 80,
+          responseBodySize: 16,
+          responseHeadersSize: 40,
+        }),
+        isNavigationRequest: () => false,
+        frame: () => page,
+      };
+      const responseHeaders = { "content-type": "application/json" };
+      page.emit("request", request);
+      page.emit("response", {
+        request: () => request,
+        url: request.url,
+        status: () => 500,
+        statusText: () => "Internal Server Error",
+        headers: () => responseHeaders,
+        allHeaders: async () => responseHeaders,
+        body: async () => Buffer.from('{"error":"nope"}'),
+      });
+      page.emit("requestfinished", request);
+      const snapshot = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: {},
+      });
+      expect(snapshot.networkEntries).toEqual([
+        expect.objectContaining({ url: "http://localhost:5173/api/save", status: 500 }),
+      ]);
+      page.emit("dialog", {
+        type: () => "alert",
+        message: () => "Saved?",
+        defaultValue: () => "",
+        accept: vi.fn(async () => {}),
+        dismiss: vi.fn(async () => {}),
+      });
+
+      const listed = yield* broker.invoke<PreviewAutomationNetworkResult>({
+        scope,
+        tabId,
+        operation: "network",
+        input: { minStatus: 500 },
+      });
+      expect(listed).toMatchObject({ tabId, totalMatched: 1, droppedEntries: 0 });
+      expect(listed.entries[0]).toMatchObject({
+        id: 1,
+        method: "POST",
+        status: 500,
+        requestHeaders: { authorization: "[redacted]" },
+      });
+      expect(listed.entries[0]).not.toHaveProperty("responseBody");
+      const full = yield* broker.invoke<PreviewAutomationNetworkResult>({
+        scope,
+        tabId,
+        operation: "network",
+        input: { requestId: 1 },
+      });
+      expect(full.entries[0]).toMatchObject({
+        requestBody: { text: '{"name":"a"}' },
+        responseBody: { text: '{"error":"nope"}' },
+      });
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 it.effect("preview_open reports a tab it shows as visible once the client attaches", () =>

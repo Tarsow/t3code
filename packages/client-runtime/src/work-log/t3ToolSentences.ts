@@ -1074,6 +1074,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Read\nReading\nRead\npreview network requests",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Reading preview network requests",
+            completed: "Read preview network requests",
+            failed: "Failed to read preview network requests",
+            declined: "Declined to read preview network requests",
+            stopped: "Stopped reading preview network requests",
+            other: "Reading preview network requests",
+          },
+        )}`,
+    },
+  ],
+  [
     "Set\nSetting\nSet\npreview browser appearance",
     {
       detail: ({ status }: { status: string }) =>

@@ -4864,6 +4864,20 @@
       }
     ]
   ],
+  "f2a66af1c2085f02": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Requêtes réseau de l’aperçu lues",
+        "declined": "Refus de lire les requêtes réseau de l’aperçu",
+        "failed": "Impossible de lire les requêtes réseau de l’aperçu",
+        "inProgress": "Lecture des requêtes réseau de l’aperçu",
+        "other": "Lecture des requêtes réseau de l’aperçu",
+        "stopped": "Arrêt de la lecture des requêtes réseau de l’aperçu"
+      }
+    ]
+  ],
   "be2197bb95c9f6f6": [
     [
       "status",
@@ -5829,6 +5843,7 @@
   "9803dfd08a05cafe": "Redimensionner le navigateur d’aperçu",
   "f8f2d030df0575d0": "Évaluer un script dans le navigateur d’aperçu",
   "66cfa2b205f47297": "Attendre la page d’aperçu",
+  "64f625b81d1c3dd3": "Lire les requêtes réseau de l’aperçu",
   "4ee5dc198fa1142b": "Régler l’apparence du navigateur d’aperçu",
   "0449dbaf4b856fcd": "Démarrer l’enregistrement du navigateur d’aperçu",
   "7eaa841d81fefcf1": "Arrêter l’enregistrement du navigateur d’aperçu",

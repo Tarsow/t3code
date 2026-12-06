@@ -6,6 +6,7 @@ import {
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
+  type PreviewAutomationOperation,
   type PreviewAutomationRequest,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -102,6 +103,61 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
     ]);
     expect(requests[1]?.tabId).toBe(tabId);
     expect(requests[1]?.tabIdExplicit).toBe(true);
+  }).pipe(withPreviewScope),
+);
+
+it.effect("preview_network reads only from hosts that advertise it, forwarding its filters", () =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const tabId = PreviewTabId.make("user-tab");
+    const network = { tabId, entries: [], totalMatched: 0, droppedEntries: 0 };
+    const requests: PreviewAutomationRequest[] = [];
+    const connectHost = Effect.fn("connectHost")(function* (
+      clientId: string,
+      supportedOperations?: ReadonlyArray<PreviewAutomationOperation>,
+    ) {
+      const connected = yield* Deferred.make<void>();
+      const events = yield* broker.connect({
+        clientId,
+        environmentId: scope.environmentId,
+        ...(supportedOperations ? { supportedOperations } : {}),
+      });
+      yield* Stream.runForEach(events, (event) => {
+        if (event.type === "connected") return Deferred.succeed(connected, undefined);
+        requests.push(event.request);
+        return broker.respond({
+          clientId,
+          connectionId: event.connectionId,
+          requestId: event.request.requestId,
+          ok: true,
+          result: event.request.operation === "network" ? network : { tabId, url: null },
+        });
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(connected);
+    });
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const readNetwork = toolkit
+      .handle("preview_network", { tabId, minStatus: 400, includeBodies: true })
+      .pipe(Stream.unwrap, Stream.runCollect);
+
+    // A desktop app from before the operation existed advertises no operation list.
+    yield* connectHost("desktop");
+    const refused = yield* readNetwork.pipe(Effect.flip);
+    expect(refused).toMatchObject({ _tag: "PreviewAutomationNoAvailableHostError" });
+    expect(requests).toEqual([]);
+
+    yield* connectHost("server-browser", ["status", "network"]);
+    const results = yield* readNetwork;
+    expect(results.at(-1)?.result).toEqual(network);
+    expect(requests[0]).toMatchObject({
+      operation: "network",
+      tabId,
+      tabIdExplicit: true,
+      input: { minStatus: 400, includeBodies: true },
+    });
   }).pipe(withPreviewScope),
 );
 

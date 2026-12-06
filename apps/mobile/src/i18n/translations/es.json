@@ -9208,6 +9208,20 @@
       }
     ]
   ],
+  "f2a66af1c2085f02": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leyó las solicitudes de red de la vista previa",
+        "declined": "Se rechazó leer las solicitudes de red de la vista previa",
+        "failed": "No se pudieron leer las solicitudes de red de la vista previa",
+        "inProgress": "Leyendo las solicitudes de red de la vista previa",
+        "other": "Leyendo las solicitudes de red de la vista previa",
+        "stopped": "Se dejó de leer las solicitudes de red de la vista previa"
+      }
+    ]
+  ],
   "be2197bb95c9f6f6": [
     [
       "status",
@@ -10154,6 +10168,7 @@
   "9803dfd08a05cafe": "Redimensionar el navegador de vista previa",
   "f8f2d030df0575d0": "Evaluar un script en el navegador de vista previa",
   "66cfa2b205f47297": "Esperar a la página de vista previa",
+  "64f625b81d1c3dd3": "Leer las solicitudes de red de la vista previa",
   "4ee5dc198fa1142b": "Configurar la apariencia del navegador de vista previa",
   "0449dbaf4b856fcd": "Empezar a grabar el navegador de vista previa",
   "7eaa841d81fefcf1": "Detener la grabación del navegador de vista previa",
