@@ -16,6 +16,7 @@ import {
   type PreviewAutomationLoadError,
   type PreviewAutomationNetworkResult,
   type PreviewAutomationResizeResult,
+  type PreviewAutomationRunStepsResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
   type PreviewAutomationStorageResult,
@@ -2459,6 +2460,123 @@ it.effect(
         ).toBe("evaluated");
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect("runs steps in order and stops at the first failure only when asked", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const steps = [
+        { action: "navigate", input: { url: "http://localhost:5173/form" } },
+        { action: "scroll", input: { deltaY: 100 } },
+        { action: "scroll", input: { locator: "aria-ref=e9", deltaY: 100 } },
+        { action: "waitFor", input: { urlIncludes: "/form" } },
+      ];
+      const run = (stopOnError: boolean) =>
+        broker.invoke<PreviewAutomationRunStepsResult>({
+          scope,
+          tabId,
+          operation: "steps",
+          input: { steps, stopOnError },
+          timeoutMs: 10_000,
+        });
+      const failed = {
+        index: 2,
+        action: "scroll",
+        ok: false,
+        error: {
+          _tag: "PreviewAutomationInvalidSelectorError",
+          message: expect.stringContaining("stale"),
+        },
+      };
+
+      expect(yield* run(true)).toEqual({
+        completed: 2,
+        total: 4,
+        results: [
+          {
+            index: 0,
+            action: "navigate",
+            ok: true,
+            value: { url: "http://localhost:5173/form", title: "test page" },
+          },
+          { index: 1, action: "scroll", ok: true },
+          failed,
+        ],
+      });
+      expect(page.evaluate).toHaveBeenCalledWith("scrollBy(0, 100)");
+
+      const kept = yield* run(false);
+      expect(kept.completed).toBe(3);
+      expect(kept.results.slice(2)).toEqual([failed, { index: 3, action: "waitFor", ok: true }]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a takeover lets the running step finish and skips the rest of the batch", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const page = contexts[0]!.page;
+      const evaluate = page.evaluate.getMockImplementation()!;
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(() => finish.resolve()));
+      page.evaluate.mockImplementation(async (...args: Array<unknown>) => {
+        if (args[0] === "scrollBy(0, 1)") {
+          started.resolve();
+          await finish.promise;
+        }
+        return evaluate();
+      });
+      const running = yield* broker
+        .invoke<PreviewAutomationRunStepsResult>({
+          scope,
+          tabId,
+          operation: "steps",
+          input: {
+            stopOnError: false,
+            steps: [
+              { action: "scroll", input: { deltaY: 1 } },
+              { action: "scroll", input: { deltaY: 2 } },
+              { action: "scroll", input: { deltaY: 3 } },
+            ],
+          },
+          timeoutMs: 10_000,
+        })
+        .pipe(Effect.forkScoped);
+      yield* Effect.promise(() => started.promise);
+      const takeover = yield* viewer.input({ type: "takeControl" }).pipe(Effect.forkScoped);
+      let control = yield* Queue.take(viewer.output);
+      while (control._tag !== "control" || control.controller !== "you") {
+        control = yield* Queue.take(viewer.output);
+      }
+      finish.resolve();
+
+      expect(yield* Fiber.join(running)).toEqual({
+        completed: 1,
+        total: 3,
+        results: [
+          { index: 0, action: "scroll", ok: true },
+          {
+            index: 1,
+            action: "scroll",
+            ok: false,
+            error: {
+              _tag: "PreviewAutomationControlInterruptedError",
+              message:
+                "A human took control of this tab. This step and the ones after it did not run.",
+              reason: "humanControl",
+            },
+          },
+        ],
+      });
+      expect(page.evaluate).not.toHaveBeenCalledWith("scrollBy(0, 2)");
+      yield* Fiber.join(takeover);
+    }),
+  ).pipe(Effect.provide(layer)),
 );
 
 it.effect("reports a pending dialog without evaluating the page and resolves it explicitly", () =>

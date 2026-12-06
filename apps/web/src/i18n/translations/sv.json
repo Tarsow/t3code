@@ -4652,6 +4652,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Körde steg i förhandsvisningswebbläsaren",
+        "declined": "Avböjde att köra steg i förhandsvisningswebbläsaren",
+        "failed": "Kunde inte köra steg i förhandsvisningswebbläsaren",
+        "inProgress": "Kör steg i förhandsvisningswebbläsaren",
+        "other": "Kör steg i förhandsvisningswebbläsaren",
+        "stopped": "Slutade köra steg i förhandsvisningswebbläsaren"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -5774,6 +5788,7 @@
   "967d2af58c666135": "Svara på en dialog i förhandsvisningswebbläsaren",
   "5d5780a305e11a0b": "Ta en ögonblicksbild av förhandsvisningssidan",
   "363ac2c20d8ab7c3": "Använd förhandsvisningswebbläsaren",
+  "ac3a88f195488e7a": "Kör steg i förhandsvisningswebbläsaren",
   "2a2f509dc02395c0": "Klicka i förhandsvisningswebbläsaren",
   "baed1a3d4278b6be": "Tryck på en tangent i förhandsvisningswebbläsaren",
   "a7bf7ffd893e5bb7": "Skriv i förhandsvisningswebbläsaren",

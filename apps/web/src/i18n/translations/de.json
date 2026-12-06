@@ -4742,6 +4742,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Schritte im Vorschaubrowser ausgeführt",
+        "declined": "Ausführen von Schritten im Vorschaubrowser abgelehnt",
+        "failed": "Schritte im Vorschaubrowser konnten nicht ausgeführt werden",
+        "inProgress": "Schritte im Vorschaubrowser werden ausgeführt",
+        "other": "Schritte im Vorschaubrowser werden ausgeführt",
+        "stopped": "Ausführen von Schritten im Vorschaubrowser abgebrochen"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -5864,6 +5878,7 @@
   "967d2af58c666135": "Auf einen Dialog im Vorschaubrowser antworten",
   "5d5780a305e11a0b": "Snapshot der Vorschauseite erstellen",
   "363ac2c20d8ab7c3": "Vorschaubrowser verwenden",
+  "ac3a88f195488e7a": "Schritte im Vorschaubrowser ausführen",
   "2a2f509dc02395c0": "Im Vorschaubrowser klicken",
   "baed1a3d4278b6be": "Taste im Vorschaubrowser drücken",
   "a7bf7ffd893e5bb7": "Im Vorschaubrowser tippen",

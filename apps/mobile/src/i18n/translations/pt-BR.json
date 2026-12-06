@@ -9050,6 +9050,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Executou etapas no navegador de pré-visualização",
+        "declined": "Recusou-se a executar etapas no navegador de pré-visualização",
+        "failed": "Falha ao executar etapas no navegador de pré-visualização",
+        "inProgress": "Executando etapas no navegador de pré-visualização",
+        "other": "Executando etapas no navegador de pré-visualização",
+        "stopped": "Parou de executar etapas no navegador de pré-visualização"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -10153,6 +10167,7 @@
   "967d2af58c666135": "Responder a uma caixa de diálogo do navegador de pré-visualização",
   "5d5780a305e11a0b": "Fazer um snapshot da página de pré-visualização",
   "363ac2c20d8ab7c3": "Usar o navegador de pré-visualização",
+  "ac3a88f195488e7a": "Executar etapas no navegador de pré-visualização",
   "2a2f509dc02395c0": "Clicar no navegador de pré-visualização",
   "baed1a3d4278b6be": "Pressionar uma tecla no navegador de pré-visualização",
   "a7bf7ffd893e5bb7": "Digitar no navegador de pré-visualização",

@@ -32,12 +32,15 @@ import {
   type PreviewAutomationPressInput,
   type PreviewAutomationRequest,
   type PreviewAutomationResizeInput,
+  type PreviewAutomationRunStepsResult,
   type PreviewAutomationScrollInput,
   type PreviewAutomationSelectInput,
   type PreviewAutomationSetColorSchemeInput,
   type PreviewAutomationSnapshotInput,
   type PreviewAutomationStatus,
   type PreviewAutomationStorageInput,
+  type PreviewAutomationStepResult,
+  type PreviewAutomationStepsOperationInput,
   type PreviewAutomationTypeInput,
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
@@ -584,6 +587,7 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "capture",
 ]);
 
+const STEP_TIMEOUT_MS = 15_000;
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
 const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
@@ -3349,7 +3353,99 @@ const make = Effect.gen(function* () {
         );
         return { tabId: tab.tabId, ...captured };
       }
+      case "steps":
+        return runSteps(tab, request, deadlineMs);
     }
+  };
+
+  /** Why the next step must not start; a batch shares one control generation and one deadline. */
+  const stepBlocker = (
+    tab: ServerTab,
+    generation: number,
+    deadlineMs: number,
+  ): PreviewAutomationStepResult["error"] => {
+    if (generation !== tab.control.generation) {
+      const reason = tab.closing
+        ? "closed"
+        : tab.control.controller !== null
+          ? "humanControl"
+          : "interrupted";
+      return {
+        _tag: "PreviewAutomationControlInterruptedError",
+        message:
+          reason === "humanControl"
+            ? "A human took control of this tab. This step and the ones after it did not run."
+            : "Browser control changed. This step and the ones after it did not run.",
+        reason,
+      };
+    }
+    if (tab.dialog)
+      return {
+        _tag: "PreviewAutomationControlInterruptedError",
+        message: "A browser dialog is pending. Read preview_status and use preview_dialog first.",
+        reason: "dialogPending",
+      };
+    if (performance.now() >= deadlineMs)
+      return {
+        _tag: "PreviewAutomationTimeoutError",
+        message: "The batch ran out of time before this step.",
+      };
+    return undefined;
+  };
+
+  // Runs inside one agent action: a takeover waits for the running step, then stops the rest.
+  const runSteps = async (
+    tab: ServerTab,
+    request: PreviewAutomationRequest,
+    deadlineMs: number,
+  ): Promise<PreviewAutomationRunStepsResult> => {
+    const { steps, stopOnError } = request.input as PreviewAutomationStepsOperationInput;
+    const generation = tab.control.generation;
+    const results: Array<PreviewAutomationStepResult> = [];
+    for (const [index, { action, input }] of steps.entries()) {
+      const blocked = stepBlocker(tab, generation, deadlineMs);
+      if (blocked) {
+        results.push({ index, action, ok: false, error: blocked });
+        break;
+      }
+      const timeoutMs = Math.max(
+        1,
+        Math.floor(Math.min(input.timeoutMs ?? STEP_TIMEOUT_MS, deadlineMs - performance.now())),
+      );
+      try {
+        const value: unknown = await executeTabOperation(
+          tab,
+          { ...request, operation: action, input: { ...input, timeoutMs }, timeoutMs },
+          performance.now() + timeoutMs,
+        );
+        const shown =
+          action === "navigate"
+            ? {
+                url: (value as PreviewAutomationStatus).url,
+                title: (value as PreviewAutomationStatus).title,
+              }
+            : value;
+        results.push({ index, action, ok: true, ...(shown === undefined ? {} : { value: shown }) });
+      } catch (cause) {
+        const error = ServerBrowserPage.toOperationError(cause, timeoutMs);
+        results.push({
+          index,
+          action,
+          ok: false,
+          error: {
+            _tag: error.tag,
+            message: error.message,
+            ...(typeof error.detail === "string" ? { reason: error.detail } : {}),
+          },
+        });
+        if (stopOnError) break;
+      }
+    }
+    return {
+      completed: results.filter((result) => result.ok).length,
+      total: steps.length,
+      results,
+    };
   };
 
   const handleRequest = (connectionId: string, request: PreviewAutomationRequest) =>

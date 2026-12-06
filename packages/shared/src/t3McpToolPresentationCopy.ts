@@ -58,6 +58,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Respond to a preview browser dialog", msg("Respond to a preview browser dialog")],
   ["Snapshot the preview page", msg("Snapshot the preview page")],
   ["Use the preview browser", msg("Use the preview browser")],
+  ["Run steps in the preview browser", msg("Run steps in the preview browser")],
   ["Click in the preview browser", msg("Click in the preview browser")],
   ["Press a key in the preview browser", msg("Press a key in the preview browser")],
   ["Type in the preview browser", msg("Type in the preview browser")],

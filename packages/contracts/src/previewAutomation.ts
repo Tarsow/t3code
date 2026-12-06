@@ -54,6 +54,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "network",
   "storage",
   "capture",
+  "steps",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -436,7 +437,7 @@ export const PreviewAutomationScrollInput = Schema.Struct({
 export type PreviewAutomationScrollInput = typeof PreviewAutomationScrollInput.Type;
 
 /** Strict input for each `preview_act` action. */
-export const PreviewAutomationActInputs = {
+const PreviewAutomationActInputs = {
   click: PreviewAutomationClickInput,
   type: PreviewAutomationTypeInput,
   hover: PreviewAutomationHoverInput,
@@ -448,18 +449,20 @@ export const PreviewAutomationActInputs = {
 } as const;
 export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
 
+const PREVIEW_AUTOMATION_ACT_ACTIONS = [
+  "click",
+  "type",
+  "hover",
+  "select",
+  "drag",
+  "upload",
+  "press",
+  "scroll",
+] as const;
+
 /** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({
-  action: Schema.Literals([
-    "click",
-    "type",
-    "hover",
-    "select",
-    "drag",
-    "upload",
-    "press",
-    "scroll",
-  ]),
+  action: Schema.Literals(PREVIEW_AUTOMATION_ACT_ACTIONS),
   ...PreviewAutomationTabTargetFields,
   locator: Schema.optional(Locator),
   selector: Schema.optional(LegacySelector),
@@ -514,6 +517,96 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
   }),
 );
 export type PreviewAutomationWaitForInput = typeof PreviewAutomationWaitForInput.Type;
+
+const PREVIEW_AUTOMATION_RUN_STEPS_MAX_STEPS = 50;
+export const PREVIEW_AUTOMATION_RUN_STEPS_DEFAULT_TIMEOUT_MS = 60_000;
+const PREVIEW_AUTOMATION_RUN_STEPS_MAX_TIMEOUT_MS = 120_000;
+
+/** Strict input for each `preview_run_steps` step: every `preview_act` action, a wait, or a navigation. */
+export const PreviewAutomationStepInputs = {
+  ...PreviewAutomationActInputs,
+  waitFor: PreviewAutomationWaitForInput,
+  navigate: PreviewAutomationNavigateInput,
+} as const;
+export type PreviewAutomationStepAction = keyof typeof PreviewAutomationStepInputs;
+
+const PREVIEW_AUTOMATION_STEP_ACTIONS = [
+  ...PREVIEW_AUTOMATION_ACT_ACTIONS,
+  "waitFor",
+  "navigate",
+] as const;
+export const PreviewAutomationStepActionLiteral = Schema.Literals(PREVIEW_AUTOMATION_STEP_ACTIONS);
+
+const {
+  action: _actAction,
+  tabId: _actTabId,
+  target: _actTarget,
+  ...PreviewAutomationActStepFields
+} = PreviewAutomationActInput.fields;
+
+/** Flat like `preview_act`; the server decodes each step with its action's strict input. */
+export const PreviewAutomationStep = Schema.Struct({
+  action: PreviewAutomationStepActionLiteral,
+  ...PreviewAutomationActStepFields,
+  target: Schema.optional(Schema.Union([Locator, BrowserNavigationTarget])).annotate({
+    description: "drag: drop locator. navigate: a dev-server target, as in preview_navigate.",
+  }),
+  url: PreviewAutomationNavigateInput.fields.url,
+  readiness: PreviewAutomationNavigateInput.fields.readiness,
+  urlIncludes: PreviewAutomationWaitForInput.fields.urlIncludes,
+});
+export type PreviewAutomationStep = typeof PreviewAutomationStep.Type;
+
+export const PreviewAutomationRunStepsInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  steps: Schema.Array(PreviewAutomationStep)
+    .check(Schema.isMinLength(1))
+    .check(Schema.isMaxLength(PREVIEW_AUTOMATION_RUN_STEPS_MAX_STEPS)),
+  stopOnError: Schema.optional(
+    Schema.Boolean.annotate({ description: "Stop at the first failed step. Default true." }),
+  ),
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThan(0)).check(
+      Schema.isLessThanOrEqualTo(PREVIEW_AUTOMATION_RUN_STEPS_MAX_TIMEOUT_MS),
+    ),
+  ).annotate({ description: "For the whole batch. Default 60000." }),
+});
+export type PreviewAutomationRunStepsInput = typeof PreviewAutomationRunStepsInput.Type;
+
+/** The `steps` operation's input: steps already decoded with their strict inputs. */
+export interface PreviewAutomationStepsOperationInput {
+  readonly steps: ReadonlyArray<{
+    readonly action: PreviewAutomationStepAction;
+    readonly input: { readonly timeoutMs?: number | undefined };
+  }>;
+  readonly stopOnError: boolean;
+}
+
+export const PreviewAutomationStepResult = Schema.Struct({
+  index: Schema.Int.annotate({ description: "0-based position in `steps`." }),
+  action: PreviewAutomationStepActionLiteral,
+  ok: Schema.Boolean,
+  value: Schema.optional(Schema.Unknown).annotate({
+    description: "select: `{selected}`. navigate: `{url,title}`.",
+  }),
+  error: Schema.optional(
+    Schema.Struct({
+      _tag: Schema.String,
+      message: Schema.String,
+      reason: Schema.optional(Schema.String),
+    }),
+  ),
+});
+export type PreviewAutomationStepResult = typeof PreviewAutomationStepResult.Type;
+
+export const PreviewAutomationRunStepsResult = Schema.Struct({
+  completed: Schema.Int.annotate({ description: "Steps that succeeded." }),
+  total: Schema.Int,
+  results: Schema.Array(PreviewAutomationStepResult).annotate({
+    description: "Steps that ran, in order. A stop leaves later steps out.",
+  }),
+});
+export type PreviewAutomationRunStepsResult = typeof PreviewAutomationRunStepsResult.Type;
 
 export const PreviewAutomationConsoleEntry = Schema.Struct({
   level: Schema.String,
