@@ -10,7 +10,7 @@ import type { Request, Response } from "playwright-core";
 
 import { ServerBrowserOperationError, withoutDataPayload } from "./ServerBrowserPage.ts";
 
-export const NETWORK_LOG_LIMIT = 500;
+const NETWORK_LOG_LIMIT = 500;
 export const NETWORK_BODY_TEXT_LIMIT = 64 * 1024;
 /** Bodies a list may carry in all; one request read by id gets its own. */
 export const NETWORK_LIST_BODY_BUDGET = 256 * 1024;
@@ -60,14 +60,14 @@ interface NetworkRecord {
 const SENSITIVE_HEADER =
   /(^|-)(auth|authorization)(-|$)|cookie|token|secret|passw|api-?key|session|credential|signature/;
 
-export const isSensitiveHeader = (name: string) => {
+const isSensitiveHeader = (name: string) => {
   const lower = name.toLowerCase();
   return (
     !lower.startsWith(":") && !lower.startsWith("access-control-") && SENSITIVE_HEADER.test(lower)
   );
 };
 
-export const redactHeaders = (headers: Record<string, string>): Record<string, string> =>
+const redactHeaders = (headers: Record<string, string>): Record<string, string> =>
   Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [
       name,
@@ -92,7 +92,7 @@ const looksBinary = (bytes: Uint8Array) => {
   }
 };
 
-export const bodyOf = (bytes: Uint8Array, mimeType: string | undefined) => {
+const bodyOf = (bytes: Uint8Array, mimeType: string | undefined) => {
   const sizeBytes = bytes.byteLength;
   const text = mimeType !== undefined && TEXT_MIME.test(mimeType);
   if (!text && ((mimeType !== undefined && BINARY_MIME.test(mimeType)) || looksBinary(bytes))) {

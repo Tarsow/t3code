@@ -8,7 +8,10 @@ import type {
   DesktopPreviewRecordingArtifact,
   DesktopPreviewScreenshotArtifact,
 } from "@t3tools/contracts";
-import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
+import {
+  previewStreamCanDrive,
+  previewStreamDownloadUrl,
+} from "@t3tools/client-runtime/preview/server-browser-stream";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1084,8 +1087,9 @@ export function PreviewView({
                 visible={visible}
                 onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
                 onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
+                // During an agent's request the toolbar works before the user takes the tab.
                 onControl={(control) =>
-                  setServerControlledTabId(control?.controller === "you" ? runtimeTabId : null)
+                  setServerControlledTabId(previewStreamCanDrive(control) ? runtimeTabId : null)
                 }
                 onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
                 // Stays connected under the empty state so a URL picked there reaches the page.

@@ -14,7 +14,7 @@ import type { CDPSession, Frame, Page } from "playwright-core";
 
 import { ServerBrowserOperationError } from "./ServerBrowserPage.ts";
 
-export const CAPTURE_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+const CAPTURE_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 const STORAGE_STATE_MAX_BYTES = 20 * 1024 * 1024;
 const MAX_LISTED_ORIGINS = 50;
 const PDF_READ_CHUNK_BYTES = 1024 * 1024;
@@ -92,7 +92,7 @@ const openOrigins = (page: Page) => {
 const cookieSite = (domain: string) => domain.replace(/^\./, "").toLowerCase();
 
 /** Whether the browser sends the cookie to the origin, ignoring its path. */
-export const cookieMatchesOrigin = (cookie: { readonly domain: string }, origin: string) => {
+const cookieMatchesOrigin = (cookie: { readonly domain: string }, origin: string) => {
   const host = new URL(origin).hostname.toLowerCase();
   const site = cookieSite(cookie.domain);
   return host === site || (cookie.domain.startsWith(".") && host.endsWith(`.${site}`));

@@ -173,6 +173,21 @@ describe("preview stream control", () => {
     expect(client.send({ type: "dialog", accept: false })).toBe(false);
     client.stop();
   });
+
+  it("lets every operating viewer act during a handoff until another viewer takes it", () => {
+    const { client, socket, onControl } = connect();
+    const handoff = { id: "h1", message: "Tick the captcha" };
+    socket.control({ ...agent, handoff });
+    expect(onControl).toHaveBeenLastCalledWith({ ...agent, handoff });
+    expect(client.send({ type: "text", text: "123456" })).toBe(true);
+    socket.control({ ...agent, controller: "another-viewer", handoff });
+    expect(client.send({ type: "text", text: "late" })).toBe(false);
+    expect(client.send({ type: "handoff", id: "h1", outcome: "done" })).toBe(true);
+    socket.control({ ...agent, generation: 2, handoff: null });
+    expect(onControl).toHaveBeenLastCalledWith({ ...agent, generation: 2 });
+    expect(client.send({ type: "text", text: "after" })).toBe(false);
+    client.stop();
+  });
 });
 
 describe("preview stream downloads", () => {

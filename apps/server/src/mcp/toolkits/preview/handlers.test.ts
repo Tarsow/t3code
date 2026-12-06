@@ -106,6 +106,48 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
   }).pipe(withPreviewScope),
 );
 
+it.effect("preview_request_user waits ten minutes by default for the user on the chosen tab", () =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const connected = yield* Deferred.make<void>();
+    const tabId = PreviewTabId.make("captcha-tab");
+    const requests: PreviewAutomationRequest[] = [];
+    const answer = { tabId, outcome: "done", url: "https://example.test/", title: "Form" };
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+      supportedOperations: ["status", "requestUser"],
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ok: true,
+        result: event.request.operation === "requestUser" ? answer : { tabId },
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const until = { urlIncludes: "/next" };
+    const results = yield* toolkit
+      .handle("preview_request_user", { tabId, message: "Tick the captcha", until })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(results.at(-1)?.result).toMatchObject(answer);
+    expect(requests[0]).toMatchObject({
+      operation: "requestUser",
+      tabId,
+      timeoutMs: 600_000,
+      input: { message: "Tick the captcha", until },
+    });
+  }).pipe(withPreviewScope),
+);
+
 it.effect("preview_run_steps checks every step, then sends the batch as one operation", () =>
   Effect.gen(function* () {
     const scope = yield* McpInvocationContext.McpInvocationContext;

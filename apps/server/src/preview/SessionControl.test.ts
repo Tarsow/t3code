@@ -74,6 +74,32 @@ describe("SessionControl", () => {
     );
   });
 
+  it("holds the agent off during a user request, even queued work, until it ends", async () => {
+    const control = new SessionControl("agent");
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const running = control.agent("agent", () => {
+      started.resolve();
+      return finish.promise;
+    });
+    await started.promise;
+    const queued = expect(control.agent("agent", async () => "stale")).rejects.toThrow(
+      BrowserControlInterrupted,
+    );
+    control.beginUserRequest();
+    expect(control.agentCanActNow("agent")).toBe(false);
+    await expect(control.agent("agent", async () => "refused")).rejects.toMatchObject({
+      reason: "humanControl",
+    });
+    const taking = control.take("viewer");
+    finish.resolve();
+    await Promise.all([running, queued, taking]);
+    await expect(control.human("viewer", async () => "typed")).resolves.toBe("typed");
+    control.endUserRequest();
+    void control.release("viewer");
+    await expect(control.agent("agent", async () => "resumed")).resolves.toBe("resumed");
+  });
+
   it("drains running work before takeover and cancels previously queued agent actions", async () => {
     const control = new SessionControl("agent");
     const started = Promise.withResolvers<void>();

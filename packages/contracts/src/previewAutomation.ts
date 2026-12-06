@@ -55,6 +55,7 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "storage",
   "capture",
   "steps",
+  "requestUser",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
@@ -607,6 +608,60 @@ export const PreviewAutomationRunStepsResult = Schema.Struct({
   }),
 });
 export type PreviewAutomationRunStepsResult = typeof PreviewAutomationRunStepsResult.Type;
+export const PREVIEW_REQUEST_USER_DEFAULT_TIMEOUT_MS = 10 * 60_000;
+const PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS = 30 * 60_000;
+const PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH = 300;
+
+export const PreviewAutomationRequestUserInput = Schema.Struct({
+  ...PreviewAutomationTabTargetFields,
+  message: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(PREVIEW_REQUEST_USER_MESSAGE_MAX_LENGTH),
+  ).annotate({
+    description: "Plain-text step for the user, such as 'Tick the captcha, then click Next'.",
+  }),
+  until: Schema.optional(
+    Schema.Struct({
+      selector: Schema.optional(LegacySelector),
+      text: Schema.optional(NonBlankString),
+      urlIncludes: Schema.optional(TrimmedNonEmptyString),
+    }).check(
+      Schema.makeFilter(
+        (until) =>
+          until.selector !== undefined ||
+          until.text !== undefined ||
+          until.urlIncludes !== undefined ||
+          "Provide at least one until condition.",
+      ),
+    ),
+  ).annotate({
+    description: "Also return once all of these match, as in preview_wait_for.",
+  }),
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThan(0)).check(
+      Schema.isLessThanOrEqualTo(PREVIEW_REQUEST_USER_MAX_TIMEOUT_MS),
+    ),
+  ).annotate({ description: "Default 600000 (10 min), max 1800000." }),
+});
+export type PreviewAutomationRequestUserInput = typeof PreviewAutomationRequestUserInput.Type;
+
+export const PreviewAutomationRequestUserOutcome = Schema.Literals([
+  "done",
+  "declined",
+  "condition",
+  "timeout",
+]);
+export type PreviewAutomationRequestUserOutcome = typeof PreviewAutomationRequestUserOutcome.Type;
+
+export const PreviewAutomationRequestUserResult = Schema.Struct({
+  tabId: PreviewTabId,
+  outcome: PreviewAutomationRequestUserOutcome.annotate({
+    description:
+      "done or declined: the user's answer. condition: `until` matched. timeout: no answer.",
+  }),
+  url: Schema.NullOr(Schema.String),
+  title: Schema.NullOr(Schema.String),
+});
+export type PreviewAutomationRequestUserResult = typeof PreviewAutomationRequestUserResult.Type;
 
 export const PreviewAutomationConsoleEntry = Schema.Struct({
   level: Schema.String,
@@ -627,7 +682,7 @@ export const PreviewAutomationNetworkEntry = Schema.Struct({
 export type PreviewAutomationNetworkEntry = typeof PreviewAutomationNetworkEntry.Type;
 
 /** Playwright's request resource types. */
-export const PREVIEW_NETWORK_RESOURCE_TYPES = [
+const PREVIEW_NETWORK_RESOURCE_TYPES = [
   "document",
   "stylesheet",
   "image",
@@ -642,7 +697,7 @@ export const PREVIEW_NETWORK_RESOURCE_TYPES = [
   "manifest",
   "other",
 ] as const;
-export const PREVIEW_NETWORK_LIST_LIMIT_MAX = 100;
+const PREVIEW_NETWORK_LIST_LIMIT_MAX = 100;
 
 const HttpStatus = Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 }));
 const NetworkRequestId = Schema.Int.check(Schema.isGreaterThan(0));

@@ -466,3 +466,30 @@ describe("ServerBrowserSurface frames", () => {
       .toHaveValue("other");
   });
 });
+
+describe("ServerBrowserSurface handoff", () => {
+  it("shows the agent's request, lets the user act without taking control, and answers it", async () => {
+    setup();
+    const { screen, input } = await renderSurface("agent");
+    await using _screen = screen;
+    expect(input.disabled).toBe(true);
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    const handoff = { id: "handoff-1", message: "Enter the 2FA code" };
+    await act(() =>
+      handlers.onControl?.({
+        canOperate: true,
+        controller: "agent",
+        generation: 2,
+        dialog: null,
+        handoff,
+      }),
+    );
+    await expect.element(screen.getByRole("alert").getByText("Enter the 2FA code")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Take control" }).query()).toBeNull();
+    input.focus();
+    await userEvent.keyboard("7");
+    expect(keys()).toContainEqual(expect.objectContaining({ action: "down", key: "7" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(mocks.sent.at(-1)).toEqual({ type: "handoff", id: "handoff-1", outcome: "done" });
+  });
+});
