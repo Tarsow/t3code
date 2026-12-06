@@ -434,7 +434,7 @@ export const PreviewAutomationScrollInput = Schema.Struct({
 export type PreviewAutomationScrollInput = typeof PreviewAutomationScrollInput.Type;
 
 /** Strict input for each `preview_act` action. */
-export const PreviewAutomationActInputs = {
+const PreviewAutomationActInputs = {
   click: PreviewAutomationClickInput,
   type: PreviewAutomationTypeInput,
   hover: PreviewAutomationHoverInput,
@@ -515,9 +515,9 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
 );
 export type PreviewAutomationWaitForInput = typeof PreviewAutomationWaitForInput.Type;
 
-export const PREVIEW_AUTOMATION_RUN_STEPS_MAX_STEPS = 50;
+const PREVIEW_AUTOMATION_RUN_STEPS_MAX_STEPS = 50;
 export const PREVIEW_AUTOMATION_RUN_STEPS_DEFAULT_TIMEOUT_MS = 60_000;
-export const PREVIEW_AUTOMATION_RUN_STEPS_MAX_TIMEOUT_MS = 120_000;
+const PREVIEW_AUTOMATION_RUN_STEPS_MAX_TIMEOUT_MS = 120_000;
 
 /** Strict input for each `preview_run_steps` step: every `preview_act` action, a wait, or a navigation. */
 export const PreviewAutomationStepInputs = {
