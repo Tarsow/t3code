@@ -26,7 +26,7 @@ import {
   type PreviewAutomationHoverInput,
   type PreviewAutomationLoadError,
   type PreviewAutomationNavigateInput,
-  type PreviewAutomationNetworkEntry,
+  type PreviewAutomationNetworkInput,
   type PreviewAutomationOpenInput,
   type PreviewAutomationPressInput,
   type PreviewAutomationRequest,
@@ -92,6 +92,7 @@ import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
+import { NetworkLog } from "./ServerBrowserNetwork.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -494,7 +495,7 @@ interface ServerTab {
   readonly viewers: Set<ViewerState>;
   viewerAttached: PromiseWithResolvers<void> | null;
   readonly consoleEntries: Array<PreviewAutomationConsoleEntry>;
-  readonly networkEntries: Array<PreviewAutomationNetworkEntry>;
+  readonly network: NetworkLog;
   readonly actionTimeline: Array<PreviewAutomationActionEvent>;
   readonly control: SessionControl;
   agentOperating: boolean;
@@ -576,6 +577,7 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "status",
   "snapshot",
   "waitFor",
+  "network",
 ]);
 
 const AGENT_TAB_LIMIT = 8;
@@ -1409,7 +1411,7 @@ const make = Effect.gen(function* () {
       viewers: new Set(),
       viewerAttached: null,
       consoleEntries: [],
-      networkEntries: [],
+      network: new NetworkLog(),
       actionTimeline: [],
       control,
       agentOperating: false,
@@ -1518,7 +1520,14 @@ const make = Effect.gen(function* () {
       frame(): unknown;
     }) => appLinkUrl(request.url()) === null && isMainFrameNavigation(request);
     const navigationGenerations = new WeakMap<object, number>();
+    // The log is diagnostics; a throw from a page listener would be uncaught.
+    const logNetwork = (record: () => void) => {
+      try {
+        record();
+      } catch {}
+    };
     page.on("request", (request) => {
+      logNetwork(() => tab.network.request(request));
       if (appLinkUrl(request.url()) !== null && isMainFrameNavigation(request)) {
         // A redirect into an app link ends the navigation that led there.
         const redirectedFrom = request.redirectedFrom();
@@ -1579,14 +1588,7 @@ const make = Effect.gen(function* () {
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
-        method: request.method(),
-        status: null,
-        failed: true,
-        errorText,
-        timestamp: new Date().toISOString(),
-      });
+      logNetwork(() => tab.network.failed(request));
       if (!isMainNavigation(request)) return;
       // Newer navigations own status; untracked initial popup requests yield to any tracked navigation.
       const generation = navigationGenerations.get(request) ?? 0;
@@ -1617,15 +1619,8 @@ const make = Effect.gen(function* () {
       tab.loadError = { url, code, description };
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });
-    page.on("response", (response) => {
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(response.url()),
-        method: response.request().method(),
-        status: response.status(),
-        failed: false,
-        timestamp: new Date().toISOString(),
-      });
-    });
+    page.on("response", (response) => logNetwork(() => tab.network.response(response)));
+    page.on("requestfinished", (request) => logNetwork(() => tab.network.finished(request)));
     page.on("console", (message) => {
       pushBounded(tab.consoleEntries, {
         level: message.type(),
@@ -3064,6 +3059,14 @@ const make = Effect.gen(function* () {
       }
     }
     const tab = await requireTab(request);
+    // The log is read outside the input queue, so a human driving the tab never waits on it.
+    if (request.operation === "network") {
+      const { tabId: _tabId, ...query } = input as PreviewAutomationNetworkInput;
+      return {
+        tabId: tab.tabId,
+        ...(await tab.network.query(query, () => deadlineMs - performance.now() - 250)),
+      };
+    }
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -3238,6 +3241,7 @@ const make = Effect.gen(function* () {
         const snapshotInput = input as PreviewAutomationSnapshotInput | undefined;
         const rendering = {
           ...tab,
+          networkEntries: tab.network.summary(ServerBrowserPage.DIAGNOSTIC_BUFFER_LIMIT),
           renderScale: tab.desktop ? "display" : RENDER_SCALE,
           fullScreenshot: snapshotInput?.fullScreenshot,
         } as const;
@@ -3253,7 +3257,7 @@ const make = Effect.gen(function* () {
         // Time spent queued behind other work on this tab counts against the broker's deadline.
         const clickInput = {
           ...(input as PreviewAutomationClickInput),
-          timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now())),
+          timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now() - 250)),
         };
         await recordAction(tab, "click", () =>
           ServerBrowserPage.click(tab.page, clickInput, pointerFor(tab)),
@@ -3280,7 +3284,7 @@ const make = Effect.gen(function* () {
         // As for click: typing stops at the broker's deadline instead of running on after the reply.
         const typeInput = {
           ...(input as PreviewAutomationTypeInput),
-          timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now())),
+          timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now() - 250)),
         };
         return recordAction(tab, "type", () => ServerBrowserPage.type(tab.page, typeInput));
       }
