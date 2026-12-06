@@ -339,6 +339,11 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "browser",
     "browser",
   ),
+  preview_request_user: tool(
+    ["Hand", "Handing", "Handed", "the preview browser to you"],
+    "browser",
+    "browser",
+  ),
   preview_set_appearance: tool(
     ["Set", "Setting", "Set", "preview browser appearance"],
     "browser",

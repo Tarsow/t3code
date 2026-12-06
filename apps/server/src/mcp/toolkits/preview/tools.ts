@@ -10,6 +10,8 @@ import {
   PreviewAutomationOpenInput,
   PreviewAutomationRecordingArtifact,
   PreviewAutomationRecordingStatus,
+  PreviewAutomationRequestUserInput,
+  PreviewAutomationRequestUserResult,
   PreviewAutomationResizeInput,
   PreviewAutomationResizeResult,
   PreviewAutomationSelectResult,
@@ -209,6 +211,17 @@ const PreviewWaitForTool = readonlyBrowserTool(
   }).annotate(Tool.Title, "Wait for preview page condition"),
 );
 
+const PreviewRequestUserTool = safeBrowserTool(
+  Tool.make("preview_request_user", {
+    description:
+      "Hand the chosen tab to the user for a step only they can do: captcha, 2FA code, passkey, sign-in, payment. Shows `message` on the tab in their browser panel, with Done and Can't do it; they can act on the page at once. Returns when they answer, `until` matches, or `timeoutMs` passes. The tab is then yours again: act at once, as a captcha expires in minutes. Your actions on the tab are refused meanwhile. A new call replaces the last.",
+    parameters: PreviewAutomationRequestUserInput,
+    success: Schema.Struct({ ...PreviewAutomationRequestUserResult.fields, ...presentationFields }),
+    failure: PreviewToolFailure,
+    dependencies,
+  }).annotate(Tool.Title, "Ask the user to act in the browser"),
+);
+
 const PreviewRecordingStartTool = safeBrowserTool(
   Tool.make("preview_recording_start", {
     description: "Start recording the chosen tab.",
@@ -245,6 +258,7 @@ export const PreviewToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  PreviewRequestUserTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );
@@ -259,6 +273,7 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  PreviewRequestUserTool,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );

@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
+  PREVIEW_REQUEST_USER_DEFAULT_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
   PreviewAutomationRecordingDesktopUpdateRequiredError,
   PreviewAutomationRecordingArtifact,
@@ -15,6 +16,7 @@ import {
   type PreviewAutomationOperation,
   type PreviewAutomationOpenInput,
   type PreviewAutomationRecordingStatus,
+  type PreviewAutomationRequestUserResult,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSetColorSchemeResult,
   type PreviewAutomationSnapshot,
@@ -268,6 +270,14 @@ const handlers = {
   ),
   preview_wait_for: McpToolAccess.readsAsCaller((input) =>
     invokeTargeted<object>("waitFor", input, input.timeoutMs),
+  ),
+  // The host ends the wait itself at `timeoutMs` and answers `timeout`, before the broker gives up.
+  preview_request_user: McpToolAccess.actsAsCaller((input) =>
+    invokeTargeted<PreviewAutomationRequestUserResult>(
+      "requestUser",
+      input,
+      input.timeoutMs ?? PREVIEW_REQUEST_USER_DEFAULT_TIMEOUT_MS,
+    ),
   ),
   preview_recording_start: McpToolAccess.actsAsCaller((input) =>
     invokeTargeted<PreviewAutomationRecordingStatus>("recordingStart", input ?? {}).pipe(
