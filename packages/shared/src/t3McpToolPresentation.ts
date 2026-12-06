@@ -339,6 +339,11 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "browser",
     "browser",
   ),
+  preview_network: tool(
+    ["Read", "Reading", "Read", "preview network requests"],
+    "browser",
+    "browser",
+  ),
   preview_set_appearance: tool(
     ["Set", "Setting", "Set", "preview browser appearance"],
     "browser",

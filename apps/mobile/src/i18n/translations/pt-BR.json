@@ -9204,6 +9204,20 @@
       }
     ]
   ],
+  "f2a66af1c2085f02": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leu as requisições de rede da pré-visualização",
+        "declined": "Recusou-se a ler as requisições de rede da pré-visualização",
+        "failed": "Falha ao ler as requisições de rede da pré-visualização",
+        "inProgress": "Lendo as requisições de rede da pré-visualização",
+        "other": "Lendo as requisições de rede da pré-visualização",
+        "stopped": "Parou de ler as requisições de rede da pré-visualização"
+      }
+    ]
+  ],
   "be2197bb95c9f6f6": [
     [
       "status",
@@ -10150,6 +10164,7 @@
   "9803dfd08a05cafe": "Redimensionar o navegador de pré-visualização",
   "f8f2d030df0575d0": "Avaliar um script no navegador de pré-visualização",
   "66cfa2b205f47297": "Aguardar a página de pré-visualização",
+  "64f625b81d1c3dd3": "Ler as requisições de rede da pré-visualização",
   "4ee5dc198fa1142b": "Definir a aparência do navegador de pré-visualização",
   "0449dbaf4b856fcd": "Iniciar a gravação do navegador de pré-visualização",
   "7eaa841d81fefcf1": "Parar a gravação do navegador de pré-visualização",

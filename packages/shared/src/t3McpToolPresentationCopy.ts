@@ -69,6 +69,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Resize the preview browser", msg("Resize the preview browser")],
   ["Evaluate script in the preview browser", msg("Evaluate script in the preview browser")],
   ["Wait for the preview page", msg("Wait for the preview page")],
+  ["Read preview network requests", msg("Read preview network requests")],
   ["Set preview browser appearance", msg("Set preview browser appearance")],
   ["Start recording the preview browser", msg("Start recording the preview browser")],
   ["Stop recording the preview browser", msg("Stop recording the preview browser")],

@@ -9143,6 +9143,20 @@
       }
     ]
   ],
+  "f2a66af1c2085f02": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Läste förhandsvisningens nätverksförfrågningar",
+        "declined": "Avböjde att läsa förhandsvisningens nätverksförfrågningar",
+        "failed": "Kunde inte läsa förhandsvisningens nätverksförfrågningar",
+        "inProgress": "Läser förhandsvisningens nätverksförfrågningar",
+        "other": "Läser förhandsvisningens nätverksförfrågningar",
+        "stopped": "Slutade läsa förhandsvisningens nätverksförfrågningar"
+      }
+    ]
+  ],
   "be2197bb95c9f6f6": [
     [
       "status",
@@ -10089,6 +10103,7 @@
   "9803dfd08a05cafe": "Ändra storlek på förhandsvisningswebbläsaren",
   "f8f2d030df0575d0": "Kör skript i förhandsvisningswebbläsaren",
   "66cfa2b205f47297": "Vänta på förhandsvisningssidan",
+  "64f625b81d1c3dd3": "Läs förhandsvisningens nätverksförfrågningar",
   "4ee5dc198fa1142b": "Ställ in förhandsvisningswebbläsarens utseende",
   "0449dbaf4b856fcd": "Starta inspelning av förhandsvisningswebbläsaren",
   "7eaa841d81fefcf1": "Stoppa inspelningen av förhandsvisningswebbläsaren",

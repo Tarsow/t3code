@@ -5544,6 +5544,20 @@
       }
     ]
   ],
+  "f2a66af1c2085f02": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Odczytano żądania sieciowe podglądu",
+        "declined": "Odrzucono odczyt żądań sieciowych podglądu",
+        "failed": "Nie udało się odczytać żądań sieciowych podglądu",
+        "inProgress": "Odczytywanie żądań sieciowych podglądu",
+        "other": "Odczytywanie żądań sieciowych podglądu",
+        "stopped": "Zatrzymano odczyt żądań sieciowych podglądu"
+      }
+    ]
+  ],
   "be2197bb95c9f6f6": [
     [
       "status",
@@ -6511,6 +6525,7 @@
   "9803dfd08a05cafe": "Zmień rozmiar przeglądarki podglądu",
   "f8f2d030df0575d0": "Wykonaj skrypt w przeglądarce podglądu",
   "66cfa2b205f47297": "Zaczekaj na stronę podglądu",
+  "64f625b81d1c3dd3": "Odczytaj żądania sieciowe podglądu",
   "4ee5dc198fa1142b": "Ustaw wygląd przeglądarki podglądu",
   "0449dbaf4b856fcd": "Rozpocznij nagrywanie przeglądarki podglądu",
   "7eaa841d81fefcf1": "Zatrzymaj nagrywanie przeglądarki podglądu",
