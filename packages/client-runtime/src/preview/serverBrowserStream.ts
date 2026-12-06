@@ -17,6 +17,13 @@ export interface PreviewStreamViewport {
 
 export type PreviewStreamMouseButton = "none" | "left" | "middle" | "right";
 
+/** A step the agent asked the user to do on this tab; answer it with a `handoff` input. */
+export interface PreviewStreamHandoff {
+  readonly id: string;
+  /** Agent-written plain text. */
+  readonly message: string;
+}
+
 export interface PreviewStreamControl {
   readonly canOperate: boolean;
   readonly controller: "agent" | "you" | "another-viewer" | "unclaimed";
@@ -28,7 +35,19 @@ export interface PreviewStreamControl {
     readonly defaultValue: string;
     readonly authChallengeId?: string;
   };
+  /** Missing when the agent is not waiting on the user, and from older servers. */
+  readonly handoff?: PreviewStreamHandoff | null;
 }
+
+/**
+ * Whether this viewer's page input reaches the page. During a handoff nobody has taken,
+ * every operating viewer may act, and the server gives control to the first that does.
+ */
+export const previewStreamCanDrive = (control: PreviewStreamControl | null): boolean =>
+  control !== null &&
+  control.canOperate &&
+  (control.controller === "you" ||
+    (control.handoff != null && control.controller !== "another-viewer"));
 
 export const previewStreamControlLabel = (
   control: PreviewStreamControl | null,
@@ -58,10 +77,19 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
     (!("dialogId" in value) || typeof value.dialogId === "string") &&
     (!("authChallengeId" in value) || typeof value.authChallengeId === "string"));
 
+const isPreviewStreamHandoff = (value: unknown): value is PreviewStreamHandoff =>
+  typeof value === "object" &&
+  value !== null &&
+  "id" in value &&
+  typeof value.id === "string" &&
+  "message" in value &&
+  typeof value.message === "string";
+
 /** Coordinates are page CSS px. */
 export type PreviewStreamInput =
   | { readonly type: "takeControl" }
   | { readonly type: "releaseControl" }
+  | { readonly type: "handoff"; readonly id: string; readonly outcome: "done" | "declined" }
   | {
       readonly type: "dialog";
       readonly accept: boolean;
@@ -334,6 +362,7 @@ export function createPreviewStreamClient(
         controller,
         generation,
         dialog,
+        handoff,
         text,
         id,
         fileName,
@@ -427,6 +456,9 @@ export function createPreviewStreamClient(
           controller,
           generation,
           dialog,
+          ...(isPreviewStreamHandoff(handoff)
+            ? { handoff: { id: handoff.id, message: handoff.message } }
+            : {}),
         };
         control = nextControl;
         events.onControl?.(nextControl);
@@ -468,7 +500,8 @@ export function createPreviewStreamClient(
     send: (input) => {
       if (socket?.readyState !== WebSocket.OPEN) return false;
       if (!control?.canOperate) return false;
-      if (input.type !== "takeControl" && control.controller !== "you") return false;
+      const answersControl = input.type === "takeControl" || input.type === "handoff";
+      if (!answersControl && !previewStreamCanDrive(control)) return false;
       socket.send(JSON.stringify(input));
       return true;
     },

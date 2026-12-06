@@ -1,6 +1,7 @@
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
+  previewStreamCanDrive,
   previewStreamControlLabel,
   previewStreamModifiers,
   type PreviewStreamClient,
@@ -334,7 +335,7 @@ export function ServerBrowserSurface(props: {
   };
 
   const releaseHeldKeys = () => {
-    if (controlRef.current?.controller !== "you" || pressedKeysRef.current.size === 0) {
+    if (!previewStreamCanDrive(controlRef.current) || pressedKeysRef.current.size === 0) {
       pressedKeysRef.current.clear();
       return;
     }
@@ -345,7 +346,7 @@ export function ServerBrowserSurface(props: {
   };
 
   const releaseHeldInput = () => {
-    if (controlRef.current?.controller !== "you") return;
+    if (!previewStreamCanDrive(controlRef.current)) return;
     let buttons = mouseButtonsRef.current;
     if (buttons !== 0) {
       flushInput();
@@ -390,7 +391,7 @@ export function ServerBrowserSurface(props: {
   const pagePoint = (clientX: number, clientY: number, clamp: boolean): PagePoint | null => {
     const canvas = canvasRef.current;
     const viewport = viewportRef.current;
-    if (!canvas || !viewport || !hasFrameRef.current || controlRef.current?.controller !== "you")
+    if (!canvas || !viewport || !hasFrameRef.current || !previewStreamCanDrive(controlRef.current))
       return null;
     const rect = canvas.getBoundingClientRect();
     const fit = Math.min(rect.width / canvas.width, rect.height / canvas.height);
@@ -522,7 +523,7 @@ export function ServerBrowserSurface(props: {
           painter.paint(jpeg);
         },
         onProbe: (result) => {
-          if (controlRef.current?.controller !== "you") return;
+          if (!previewStreamCanDrive(controlRef.current)) return;
           lastProbeRef.current = { ...result, at: performance.now() };
           const probe = probeRef.current;
           if (!probe || probe.x !== result.x || probe.y !== result.y) return;
@@ -572,10 +573,10 @@ export function ServerBrowserSurface(props: {
             setPromptText(next.dialog?.defaultValue ?? "");
             setPassword("");
           }
-          if (next.controller !== "you") {
+          if (!previewStreamCanDrive(next)) {
             setSelectMenu(null);
             clearInput();
-          } else if (previous?.controller !== "you") {
+          } else if (next.controller === "you" && previous?.controller !== "you") {
             const size = sizeRef.current;
             if (followSize && size) client.send({ type: "resize", ...size });
           }
@@ -674,7 +675,7 @@ export function ServerBrowserSurface(props: {
   );
 
   const handlePointer = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (controlRef.current?.controller !== "you") return;
+    if (!previewStreamCanDrive(controlRef.current)) return;
     // Thumb buttons drive this tab's history in handleMouseUp, never the page.
     if (historyDeltaOf(event.button) !== null) return;
     const { type, pointerId, clientX, clientY } = event;
@@ -842,12 +843,12 @@ export function ServerBrowserSurface(props: {
   const handleClipboard = (key: typeof COPY | typeof CUT, event: ClipboardEvent) => {
     // Keep the sentinel off the clipboard.
     event.preventDefault();
-    if (controlRef.current?.controller !== "you") return;
+    if (!previewStreamCanDrive(controlRef.current)) return;
     sendKeyPress(key, CTRL);
   };
 
   const handleKey = (action: "down" | "up", event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (controlRef.current?.controller !== "you") return;
+    if (!previewStreamCanDrive(controlRef.current)) return;
     keySentRef.current = false;
     if (
       event.nativeEvent.isComposing ||
@@ -929,6 +930,8 @@ export function ServerBrowserSurface(props: {
     resetInput(textarea);
   };
 
+  const handoff = control?.handoff ?? null;
+
   return (
     <div
       className={cn("relative flex flex-col overflow-hidden", className)}
@@ -942,9 +945,13 @@ export function ServerBrowserSurface(props: {
         )}
       >
         <span role="status" className="text-xs text-muted-foreground">
-          {previewStreamControlLabel(control, resolve)}
+          {handoff && previewStreamCanDrive(control) ? (
+            <T>The agent is waiting for you</T>
+          ) : (
+            previewStreamControlLabel(control, resolve)
+          )}
         </span>
-        {control?.canOperate ? (
+        {control?.canOperate && !handoff ? (
           <Button
             variant="outline"
             size="xs"
@@ -957,6 +964,35 @@ export function ServerBrowserSurface(props: {
           </Button>
         ) : null}
       </div>
+      {handoff ? (
+        <div
+          role="alert"
+          className={cn(
+            "visible relative z-20 flex shrink-0 flex-wrap items-center gap-2 border-primary/30 bg-primary/8 px-2 py-1.5",
+            // Between the page and a bottom toolbar, so it stays next to the controls.
+            controlPosition === "bottom" ? "order-1 border-t" : "border-b",
+          )}
+        >
+          <p className="min-w-0 flex-1 break-words text-sm">{handoff.message}</p>
+          {control?.canOperate ? (
+            <div className="flex shrink-0 gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => send({ type: "handoff", id: handoff.id, outcome: "declined" })}
+              >
+                <T>Can't do it</T>
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => send({ type: "handoff", id: handoff.id, outcome: "done" })}
+              >
+                <T>Done</T>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="relative min-h-0 flex-1">
         {pdfUrl ? (
           <embed
@@ -976,7 +1012,7 @@ export function ServerBrowserSurface(props: {
           onMouseDown={(event) => event.preventDefault()}
           onContextMenu={(event) => event.preventDefault()}
         />
-        {!pdfUrl && agentCursor && control?.controller !== "you" ? (
+        {!pdfUrl && agentCursor && !previewStreamCanDrive(control) ? (
           <AgentCursorMark
             {...agentCursor}
             controller={control?.controller === "agent" ? "agent" : "none"}
@@ -991,7 +1027,7 @@ export function ServerBrowserSurface(props: {
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          disabled={pdfUrl !== null || control?.controller !== "you"}
+          disabled={pdfUrl !== null || !previewStreamCanDrive(control)}
           defaultValue={INPUT_SENTINEL}
           onFocus={(event) => resetInput(event.currentTarget)}
           onBlur={releaseHeldKeys}
@@ -1096,7 +1132,7 @@ export function ServerBrowserSurface(props: {
             aria-label={gt`Browser dialog`}
           >
             <p className="break-words text-sm">{control.dialog.message}</p>
-            {control.controller === "you" ? (
+            {previewStreamCanDrive(control) ? (
               <>
                 {control.dialog.type === "prompt" ? (
                   <Input
