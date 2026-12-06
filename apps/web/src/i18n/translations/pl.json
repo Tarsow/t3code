@@ -5390,6 +5390,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wykonano kroki w przeglądarce podglądu",
+        "declined": "Odrzucono wykonanie kroków w przeglądarce podglądu",
+        "failed": "Nie udało się wykonać kroków w przeglądarce podglądu",
+        "inProgress": "Wykonywanie kroków w przeglądarce podglądu",
+        "other": "Wykonywanie kroków w przeglądarce podglądu",
+        "stopped": "Zatrzymano wykonywanie kroków w przeglądarce podglądu"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -6500,6 +6514,7 @@
   "967d2af58c666135": "Odpowiedz na okno dialogowe przeglądarki podglądu",
   "5d5780a305e11a0b": "Wykonaj migawkę strony podglądu",
   "363ac2c20d8ab7c3": "Użyj przeglądarki podglądu",
+  "ac3a88f195488e7a": "Wykonaj kroki w przeglądarce podglądu",
   "2a2f509dc02395c0": "Kliknij w przeglądarce podglądu",
   "baed1a3d4278b6be": "Naciśnij klawisz w przeglądarce podglądu",
   "a7bf7ffd893e5bb7": "Wpisz tekst w przeglądarce podglądu",

@@ -4681,6 +4681,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ejecutó pasos en el navegador de vista previa",
+        "declined": "Se rechazó ejecutar pasos en el navegador de vista previa",
+        "failed": "No se pudieron ejecutar pasos en el navegador de vista previa",
+        "inProgress": "Ejecutando pasos en el navegador de vista previa",
+        "other": "Ejecutando pasos en el navegador de vista previa",
+        "stopped": "Se dejó de ejecutar pasos en el navegador de vista previa"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -5789,6 +5803,7 @@
   "967d2af58c666135": "Responder a un diálogo del navegador de vista previa",
   "5d5780a305e11a0b": "Hacer una instantánea de la página de vista previa",
   "363ac2c20d8ab7c3": "Usar el navegador de vista previa",
+  "ac3a88f195488e7a": "Ejecutar pasos en el navegador de vista previa",
   "2a2f509dc02395c0": "Hacer clic en el navegador de vista previa",
   "baed1a3d4278b6be": "Pulsar una tecla en el navegador de vista previa",
   "a7bf7ffd893e5bb7": "Escribir en el navegador de vista previa",

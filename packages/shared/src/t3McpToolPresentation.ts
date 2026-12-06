@@ -288,6 +288,11 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "Snapshot the preview page",
   ),
   preview_act: tool(["Use", "Using", "Used", "the preview browser"], "browser", "browser"),
+  preview_run_steps: tool(
+    ["Run", "Running", "Ran", "steps in the preview browser"],
+    "browser",
+    "browser",
+  ),
   preview_click: tool(
     ["Click", "Clicking", "Clicked", "in the preview browser"],
     "browser",

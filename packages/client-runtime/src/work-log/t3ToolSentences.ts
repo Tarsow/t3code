@@ -887,6 +887,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Run\nRunning\nRan\nsteps in the preview browser",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Running steps in the preview browser",
+            completed: "Ran steps in the preview browser",
+            failed: "Failed to run steps in the preview browser",
+            declined: "Declined to run steps in the preview browser",
+            stopped: "Stopped running steps in the preview browser",
+            other: "Running steps in the preview browser",
+          },
+        )}`,
+    },
+  ],
+  [
     "Click\nClicking\nClicked\nin the preview browser",
     {
       detail: ({ status }: { status: string }) =>

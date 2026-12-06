@@ -105,6 +105,109 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
   }).pipe(withPreviewScope),
 );
 
+it.effect("preview_run_steps checks every step, then sends the batch as one operation", () =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const connected = yield* Deferred.make<void>();
+    const requests: PreviewAutomationRequest[] = [];
+    const ran = {
+      completed: 1,
+      total: 2,
+      results: [
+        { index: 0, action: "type", ok: true },
+        { index: 1, action: "select", ok: false, error: { _tag: "X", message: "No select." } },
+      ],
+    };
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const run = (parameters: unknown) =>
+      toolkit.handle("preview_run_steps", parameters as never).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((results) => results.at(-1)),
+      );
+    const click = { action: "click", locator: "aria-ref=e1" };
+    // A host that does not advertise steps, such as an older desktop app, never receives them.
+    const legacy = yield* broker.connect({
+      clientId: "legacy",
+      environmentId: scope.environmentId,
+    });
+    yield* Stream.runForEach(legacy, (event) =>
+      event.type === "request" ? Effect.sync(() => requests.push(event.request)) : Effect.void,
+    ).pipe(Effect.forkScoped);
+    expect(yield* run({ steps: [click] }).pipe(Effect.flip)).toMatchObject({
+      _tag: "PreviewAutomationNoAvailableHostError",
+      operation: "steps",
+    });
+
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+      supportedOperations: ["status", "steps"],
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ok: true,
+        result: event.request.operation === "steps" ? ran : { available: true },
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+
+    const misplaced = yield* run({
+      steps: [
+        { action: "type", locator: "aria-ref=e1", text: "Ada" },
+        { action: "click", locator: "aria-ref=e2", modifiers: ["Shift"] },
+      ],
+    }).pipe(Effect.flip);
+    expect(misplaced).toMatchObject({ message: expect.stringContaining("Step 1 (click)") });
+    const unknownField = yield* run({ steps: [{ action: "press" }] }).pipe(Effect.flip);
+    expect(unknownField).toMatchObject({ message: expect.stringContaining("Step 0 (press)") });
+    expect(yield* run({ steps: [] }).pipe(Effect.flip)).toBeDefined();
+    expect(requests).toEqual([]);
+
+    const result = yield* run({
+      tabId: "tab-1",
+      stopOnError: false,
+      steps: [
+        { action: "type", locator: "aria-ref=e1", text: "Ada", key: "Enter" },
+        { action: "select", selector: "#country", values: ["pt"] },
+        { action: "waitFor", text: "Saved", timeoutMs: 5_000 },
+        { action: "navigate", target: { kind: "environment-port", port: 3000 } },
+      ],
+    });
+    expect(result?.result).toEqual(ran);
+    // `key` is not a type field, so the strict decode drops it as preview_act does.
+    expect(
+      requests.map(({ operation, tabId, timeoutMs, input }) => ({
+        operation,
+        tabId,
+        timeoutMs,
+        input,
+      }))[0],
+    ).toEqual({
+      operation: "steps",
+      tabId: "tab-1",
+      timeoutMs: 60_000,
+      input: {
+        stopOnError: false,
+        steps: [
+          { action: "type", input: { locator: "aria-ref=e1", text: "Ada" } },
+          { action: "select", input: { selector: "#country", values: ["pt"] } },
+          { action: "waitFor", input: { text: "Saved", timeoutMs: 5_000 } },
+          { action: "navigate", input: { target: { kind: "environment-port", port: 3000 } } },
+        ],
+      },
+    });
+  }).pipe(withPreviewScope),
+);
+
 describe("claimPreviewRecording", () => {
   it.effect("overlapping and repeated claims return the same retained recording", () =>
     Effect.gen(function* () {

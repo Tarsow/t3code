@@ -4710,6 +4710,20 @@
       }
     ]
   ],
+  "0ca8c80dd385ae40": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Étapes exécutées dans le navigateur d’aperçu",
+        "declined": "Refus d’exécuter des étapes dans le navigateur d’aperçu",
+        "failed": "Impossible d’exécuter des étapes dans le navigateur d’aperçu",
+        "inProgress": "Exécution d’étapes dans le navigateur d’aperçu",
+        "other": "Exécution d’étapes dans le navigateur d’aperçu",
+        "stopped": "Arrêt de l’exécution d’étapes dans le navigateur d’aperçu"
+      }
+    ]
+  ],
   "2ee673f4bfdda8d7": [
     [
       "status",
@@ -5818,6 +5832,7 @@
   "967d2af58c666135": "Répondre à une boîte de dialogue du navigateur d’aperçu",
   "5d5780a305e11a0b": "Prendre un instantané de la page d’aperçu",
   "363ac2c20d8ab7c3": "Utiliser le navigateur d’aperçu",
+  "ac3a88f195488e7a": "Exécuter des étapes dans le navigateur d’aperçu",
   "2a2f509dc02395c0": "Cliquer dans le navigateur d’aperçu",
   "baed1a3d4278b6be": "Appuyer sur une touche dans le navigateur d’aperçu",
   "a7bf7ffd893e5bb7": "Saisir dans le navigateur d’aperçu",

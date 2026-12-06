@@ -8,13 +8,16 @@ import {
   PreviewAutomationRecordingTransferError,
   PreviewAutomationRecordingDesktopUpdateRequiredError,
   PreviewAutomationRecordingArtifact,
-  PreviewAutomationActInputs,
+  PREVIEW_AUTOMATION_RUN_STEPS_DEFAULT_TIMEOUT_MS,
+  PreviewAutomationStepInputs,
   OrchestratorMcpFailure,
   type ToolActivityIcon,
   type ThreadId,
   type PreviewAutomationOperation,
   type PreviewAutomationOpenInput,
   type PreviewAutomationRecordingStatus,
+  type PreviewAutomationRunStepsResult,
+  type PreviewAutomationStepAction,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSetColorSchemeResult,
   type PreviewAutomationSnapshot,
@@ -113,9 +116,28 @@ const invokeTargeted = <A extends object>(
   );
 };
 
-const decodeActInput = Record.map(PreviewAutomationActInputs, (schema) =>
+const decodeStepInput = Record.map(PreviewAutomationStepInputs, (schema) =>
   Schema.decodeUnknownEffect(schema),
 );
+
+const decodeAction = (
+  action: PreviewAutomationStepAction,
+  input: { readonly modifiers?: unknown },
+) =>
+  // The flat schema offers modifiers to every action; decoding would silently drop them.
+  input.modifiers !== undefined && !("modifiers" in PreviewAutomationStepInputs[action].fields)
+    ? Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `${action} does not take modifiers; only press does.`,
+        }),
+      )
+    : decodeStepInput[action](input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
+        ),
+      );
 
 const UploadedRecordingArtifact = Schema.Struct({
   ...PreviewAutomationRecordingArtifact.fields,
@@ -234,26 +256,35 @@ const handlers = {
     );
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
-    // The flat schema offers modifiers to every action; decoding would silently drop them.
-    (input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)
-      ? Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: `${action} does not take modifiers; only press does.`,
-          }),
-        )
-      : decodeActInput[action](input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
-          ),
-        )
-    ).pipe(
+    decodeAction(action, input).pipe(
       Effect.flatMap((decoded) =>
         invokeTargeted<object>(
           action,
           decoded,
           "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
+        ),
+      ),
+    ),
+  ),
+  // Every step is checked before any runs, so a typo late in a form changes nothing.
+  preview_run_steps: McpToolAccess.actsAsCaller(({ steps, stopOnError, timeoutMs, ...input }) =>
+    Effect.forEach(steps, ({ action, ...step }, index) =>
+      decodeAction(action, step).pipe(
+        Effect.mapError(
+          (failure) =>
+            new OrchestratorMcpFailure({
+              code: failure.code,
+              message: `Step ${index} (${action}): ${failure.message}`,
+            }),
+        ),
+        Effect.map((decoded) => ({ action, input: decoded })),
+      ),
+    ).pipe(
+      Effect.flatMap((decoded) =>
+        invokeTargeted<PreviewAutomationRunStepsResult>(
+          "steps",
+          { ...input, steps: decoded, stopOnError: stopOnError ?? true },
+          timeoutMs ?? PREVIEW_AUTOMATION_RUN_STEPS_DEFAULT_TIMEOUT_MS,
         ),
       ),
     ),
