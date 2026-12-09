@@ -146,6 +146,34 @@ describe("ServerBrowserContexts", () => {
     for (const context of browser.created) expect(context.close).toHaveBeenCalled();
   });
 
+  it("seeds a private context with a session saved before a restart", async () => {
+    const browser = makeBrowser();
+    launches.launch.mockResolvedValue(browser as unknown as Browser);
+    const pool = new ServerBrowserContexts(options());
+    const saved = {
+      cookies: [
+        {
+          name: "sessionid",
+          value: "abc",
+          domain: ".example.com",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: true,
+          sameSite: "Lax" as const,
+        },
+      ],
+      origins: [],
+    };
+    await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID, "thread:tab", saved);
+    await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID, "thread:other");
+    expect(browser.newContext.mock.calls).toEqual([
+      [{ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, storageState: saved }],
+      [{ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }],
+    ]);
+    await pool.close();
+  });
+
   it("keeps human profiles persistent without sharing their storage with agents", async () => {
     const human = makeContext();
     const browser = makeBrowser();

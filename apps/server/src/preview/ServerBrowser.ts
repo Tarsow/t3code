@@ -105,6 +105,7 @@ import * as ServerBrowserStorage from "./ServerBrowserStorage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
+import { mergeStorageStates, PrivateSessions } from "./ServerBrowserPrivateSessions.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
@@ -633,6 +634,9 @@ const IDLE_SWEEP_INTERVAL = "1 minute";
 const DOWNLOAD_LIMIT = 20;
 const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
 const PAGE_CLOSE_GRACE_MS = 5_000;
+const PRIVATE_SESSION_SAVE_INTERVAL = "15 seconds";
+// Reading local storage loads each visited origin in a hidden page, so a shutdown bounds it.
+const PRIVATE_SESSION_SHUTDOWN_READ_MS = 5_000;
 const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -853,6 +857,56 @@ const make = Effect.gen(function* () {
       }
     },
   });
+
+  // A private tab's session ends when its thread closes the tab, not when the server restarts.
+  const privateSessions = new PrivateSessions(
+    NodePath.join(config.stateDir, "server-browser", "private-sessions"),
+  );
+  void privateSessions.prune().catch(constVoid);
+  let shuttingDown = false;
+  // Saves and deletes run in order, so a save in flight cannot bring back a closed session.
+  let privateSessionWork = Promise.resolve();
+  const queuePrivateSessionWork = (work: () => Promise<void>) => {
+    privateSessionWork = privateSessionWork.then(work).catch((cause) => {
+      runFork(Effect.logWarning("failed to save private browser sessions", { cause }));
+    });
+    return privateSessionWork;
+  };
+  const keepsPrivateSession = (tab: ServerTab) =>
+    tab.isolatedContext && tab.profileId === INCOGNITO_BROWSER_PROFILE_ID;
+  const savePrivateSessions = (withLocalStorage: boolean) =>
+    queuePrivateSessionWork(async () => {
+      const byThread = new Map<string, Array<ServerTab>>();
+      for (const tab of tabs.values()) {
+        if (!keepsPrivateSession(tab) || tab.closing) continue;
+        byThread.set(tab.threadId, [...(byThread.get(tab.threadId) ?? []), tab]);
+      }
+      await Promise.all(
+        [...byThread].map(async ([threadId, threadTabs]) => {
+          const contexts = threadTabs.map((tab) => tab.page.context());
+          const cookies = async () =>
+            (await Promise.all(contexts.map((context) => context.cookies()))).flat();
+          if (!withLocalStorage) return privateSessions.saveCookies(threadId, await cookies());
+          const states = await Promise.all(
+            contexts.map((context) => {
+              const { promise, resolve } = Promise.withResolvers<undefined>();
+              const timer = setTimeout(() => resolve(undefined), PRIVATE_SESSION_SHUTDOWN_READ_MS);
+              return Promise.race([context.storageState(), promise])
+                .catch(() => undefined)
+                .finally(() => clearTimeout(timer));
+            }),
+          );
+          return states.every((state) => state !== undefined)
+            ? privateSessions.save(threadId, mergeStorageStates(states))
+            : privateSessions.saveCookies(threadId, await cookies());
+        }),
+      );
+    });
+  yield* Effect.sleep(PRIVATE_SESSION_SAVE_INTERVAL).pipe(
+    Effect.andThen(Effect.promise(() => savePrivateSessions(false))),
+    Effect.forever,
+    Effect.forkScoped,
+  );
 
   // Playwright cannot reload a crashed page, so a fresh page takes over its tab.
   const reopenCrashedTab = async (tab: ServerTab) => {
@@ -1344,6 +1398,17 @@ const make = Effect.gen(function* () {
     if (closeSession) {
       runFork(manager.close({ threadId: tab.threadId, tabId: tab.tabId }).pipe(Effect.ignore));
     }
+    // Any close but a crash reopen or a shutdown ends the session, once no private tab is left.
+    if (
+      !reopening &&
+      !shuttingDown &&
+      keepsPrivateSession(tab) &&
+      ![...tabs.values()].some(
+        (other) => other.threadId === tab.threadId && keepsPrivateSession(other),
+      )
+    ) {
+      void queuePrivateSessionWork(() => privateSessions.discard(tab.threadId));
+    }
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
@@ -1426,12 +1491,17 @@ const make = Effect.gen(function* () {
       desktop === null &&
       ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
+    const privateSession =
+      isolatedContext && snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID
+        ? await privateSessions.load(snapshot.threadId).catch(() => undefined)
+        : undefined;
     const context =
       adopted?.page.context() ??
       desktop?.page.context() ??
       (await contexts.contextFor(
         snapshot.profileId ?? "default",
         isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
+        privateSession,
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
@@ -4449,6 +4519,8 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      shuttingDown = true;
+      await savePrivateSessions(true);
       await contexts.close();
     }),
   );
