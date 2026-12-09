@@ -56,9 +56,10 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
     constructor(options: { onContextClose?: (context: BrowserContext) => void }) {
       this.onClose = options.onContextClose;
     }
-    async contextFor(profileId: string, isolationKey?: string) {
+    async contextFor(profileId: string, isolationKey?: string, storageState?: unknown) {
       if (realContextOverride) return realContextOverride;
       contextRequests.push({ profileId, isolated: isolationKey !== undefined });
+      contextStorageStates.push(storageState);
       if (contextFailure) throw contextFailure;
       await contextGate?.promise;
       const context = makeContext(this.onClose);
@@ -317,6 +318,8 @@ function makeContext(onClose?: (context: BrowserContext) => void, initialUrl = "
     cssViewport,
     newPage: async () => page as unknown as Page,
     grantPermissions: vi.fn(async () => {}),
+    cookies: vi.fn(async () => contextCookies),
+    storageState: vi.fn(async () => ({ cookies: contextCookies, origins: contextOrigins })),
     newCDPSession: async (target: unknown) => {
       const session = makeSession(
         target === page ? undefined : (target as ReturnType<typeof makeFrame>),
@@ -418,6 +421,9 @@ let realContextOverride: BrowserContext | undefined;
 const encoderStreams: Array<{ frameRate: number | undefined; bitsPerSecond: number }> = [];
 let decodeGate: PromiseWithResolvers<void> | null = null;
 const contextRequests: Array<{ profileId: string; isolated: boolean }> = [];
+const contextStorageStates: Array<unknown> = [];
+let contextCookies: Array<Record<string, unknown>> = [];
+let contextOrigins: Array<Record<string, unknown>> = [];
 let contextGate: PromiseWithResolvers<void> | null = null;
 let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
@@ -631,6 +637,9 @@ beforeEach(() => {
   encoderStreams.length = 0;
   decodeGate = null;
   contextRequests.length = 0;
+  contextStorageStates.length = 0;
+  contextCookies = [];
+  contextOrigins = [];
   contextGate = null;
   heldStill = null;
   contextFailure = null;
@@ -3126,6 +3135,56 @@ it.effect("a restarted server removes the previous run's downloads and keeps its
       expect(yield* fs.readFileString(path.join(profile, "Preferences"))).toBe("{}");
     }),
   ).pipe(Effect.provide(dependencies)),
+);
+
+it.effect("a private tab keeps its login across a server restart until its thread closes it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const saved = path.join(
+      stateDir,
+      "server-browser",
+      "private-sessions",
+      `${encodeURIComponent(scope.thread.threadId)}.json`,
+    );
+    const openPrivate = Effect.gen(function* () {
+      const broker = yield* Broker.PreviewAutomationBroker;
+      yield* ServerBrowser.ServerBrowser;
+      yield* Effect.yieldNow;
+      return yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "open",
+        input: { reuseExistingTab: false, show: false, profileId: "incognito" },
+      });
+    });
+    const session = {
+      cookies: [{ name: "sessionid", value: "abc", domain: ".example.com", path: "/" }],
+      origins: [{ origin: "https://example.com", localStorage: [{ name: "k", value: "v" }] }],
+    };
+    contextCookies = session.cookies;
+    contextOrigins = session.origins;
+
+    // The first run logs in, and its shutdown keeps the private session.
+    yield* openPrivate.pipe(Effect.provide(Layer.fresh(ServerBrowser.layer)));
+    expect(JSON.parse(yield* fs.readFileString(saved))).toEqual(session);
+    expect(((yield* fs.stat(saved)).mode & 0o777).toString(8)).toBe("600");
+
+    // After the restart, the thread's next private tab starts logged in.
+    yield* Effect.gen(function* () {
+      const broker = yield* Broker.PreviewAutomationBroker;
+      const reopened = yield* openPrivate;
+      expect(contextStorageStates).toEqual([undefined, session]);
+      yield* broker.invoke({
+        scope,
+        tabId: PreviewTabId.make(reopened.tabId!),
+        operation: "close",
+        input: {},
+      });
+    }).pipe(Effect.provide(Layer.fresh(ServerBrowser.layer)));
+    // Shutdown waits for the queued delete, and with no private tab open it saves nothing.
+    expect(yield* fs.exists(saved)).toBe(false);
+  }).pipe(Effect.provide(dependencies)),
 );
 
 it.effect("a page's file picker goes to the controller and takes its uploaded files", () =>
